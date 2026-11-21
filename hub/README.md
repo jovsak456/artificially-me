@@ -1,43 +1,50 @@
 # Smith hub
 
-The always-on part of Smith. Other parts of Smith send it events; it shows them, logs them and acts on them. Zero dependencies — just Node 20+.
+The always-on part of Smith. The phone app talks to it to:
 
-Today it receives **location signals** from Smith for iPhone.
+- **ask Smith** (`POST /ask`): your question goes to Claude (Sonnet 5.5) with Smith's personality, and the reply comes back to be spoken;
+- **report location signals** (`POST /signal`): "leaving Home", "arrived at Gym".
 
-## Run it
+The same code runs in two places:
 
-Needs Node 20+.
+| Where | Entry point | Storage | Cost |
+|---|---|---|---|
+| Cloudflare Workers (the real hub) | `src/worker.js` | Workers KV | Free plan |
+| Your own computer / any Node 20+ host | `server.js` | Memory + `signals.jsonl` | — |
 
-```bash
-cd hub
-RECEIVER_TOKEN=choose-a-long-secret npm start
-# open http://localhost:8787 and click "Enable desktop notifications"
-```
-
-Options (environment variables):
-
-- `PORT` — default `8787`
-- `RECEIVER_TOKEN` — shared secret; set the same value as "Access token" in the app
-- `ON_SIGNAL` — command to run for each signal. Details come in as env vars
-  `SIGNAL_EVENT`, `SIGNAL_PLACE`, `SIGNAL_TASK`, `SIGNAL_DEVICE`, `SIGNAL_TIME`, `SIGNAL_LAT`, `SIGNAL_LON`, `SIGNAL_JSON`. Example:
-  `ON_SIGNAL='[ "$SIGNAL_EVENT" = leaving ] && notify-send "Left $SIGNAL_PLACE"'`
-- `LOG_FILE` — every signal is appended here (default `signals.jsonl`; empty to disable)
-
-Your phone has to reach this server. On the same Wi-Fi, use `http://<computer's LAN IP>:8787/signal`. For use while you're out, run it on an always-on machine/VPS behind HTTPS, or expose it with a tunnel (Tailscale, Cloudflare Tunnel, ngrok). iOS blocks plain `http://` to non-local hosts, so use HTTPS there.
+The only running cost is Claude usage, billed per question by Anthropic.
 
 ## Endpoints
 
-| Method | Path | What |
-|---|---|---|
-| `POST` | `/signal` | Receive a signal (JSON, see below) |
-| `GET` | `/` | Live dashboard with browser notifications |
-| `GET` | `/signals` | Recent signals as JSON |
-| `GET` | `/stream` | Server-Sent Events feed |
-| `GET` | `/health` | Health check |
+| Method | Path | Auth | What |
+|---|---|---|---|
+| `POST` | `/ask` | token | `{ "text": "…", "history": [{ "role": "user"\|"assistant", "text": "…" }], "localTime": "…" }` → `{ "reply": "…" }` |
+| `POST` | `/signal` | token | Location signal (format below) |
+| `GET` | `/signals` | token | Recent signals as JSON |
+| `GET` | `/` | — | Dashboard (asks for the token, then shows signals live) |
+| `GET` | `/health` | — | `{ ok, brain, locked }` |
+
+"token" means the request must send `Authorization: Bearer <SMITH_TOKEN>`. On Cloudflare the hub refuses private endpoints entirely until `SMITH_TOKEN` is set, so nobody else can spend your Claude credit.
+
+## Deploy to Cloudflare
+
+1. Create the KV namespace once and put its id in `wrangler.toml`:
+   `npx wrangler@4.166.0 kv namespace create SMITH_KV`
+2. `npm run deploy`
+3. In the Cloudflare dashboard → **Workers & Pages → smith-hub → Settings → Variables and Secrets**, add two **Secrets**:
+   - `ANTHROPIC_API_KEY`: your Claude API key from console.anthropic.com
+   - `SMITH_TOKEN`: a long passphrase; enter the same one in the Smith app's settings
+
+## Run locally
+
+```bash
+npm install
+SMITH_TOKEN=some-secret ANTHROPIC_API_KEY=sk-ant-… npm start     # http://localhost:8787
+```
+
+Extra options for local runs: `ON_SIGNAL` (a shell command run per signal, details in `SIGNAL_*` env vars), `LOG_FILE` (default `signals.jsonl`), `PORT`.
 
 ## Signal format
-
-`POST <webhook URL>` with `Authorization: Bearer <token>` (if you set one) and:
 
 ```json
 {
@@ -50,7 +57,9 @@ Your phone has to reach this server. On the same Wi-Fi, use `http://<computer's 
 }
 ```
 
-`event` is `"leaving"` or `"arrived"`. Because it is a plain JSON webhook you can also point the app straight at Home Assistant, IFTTT, Zapier, n8n, Node-RED, etc. instead of the hub.
+## Smith's personality
+
+`src/smith.js` holds the system prompt, model and request settings. Keep the system prompt free of dates and other per-request values so it can be cached; the user's local time is added to each question instead.
 
 ## Tests
 
