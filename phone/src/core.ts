@@ -32,9 +32,9 @@ export interface Place {
 export interface Settings {
   /** Where signals are POSTed. Empty = signals disabled. */
   webhookUrl: string;
-  /** Sent as `Authorization: Bearer <token>` so the receiver can reject strangers. */
+  /** Sent as `Authorization: Bearer <token>` so the hub can reject strangers. */
   authToken: string;
-  /** Free-form name so the receiver knows who the signal is from. */
+  /** Free-form name so the hub knows who the signal is from. */
   deviceName: string;
 }
 

@@ -1,4 +1,5 @@
-// Location signal receiver: zero-dependency Node server.
+// Smith hub: Smith's always-on server (zero dependencies).
+// Today it receives location signals from the Smith phone app.
 //
 //   POST /signal    <- the phone app sends JSON here
 //   GET  /          live dashboard (browser notifications for each signal)
@@ -136,7 +137,7 @@ export function createReceiver({ token = '', onSignal = '', logFile = '' } = {})
 
 const DASHBOARD = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Location Signals</title>
+<title>Smith Hub</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --text:#101828; --muted:#667085; --line:#e4e7ec; --leave:#b54708; --arrive:#067647; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0c111d; --card:#161b26; --text:#f5f5f6; --muted:#94969c; --line:#333741; --leave:#fdb022; --arrive:#47cd89; } }
@@ -150,7 +151,7 @@ const DASHBOARD = `<!doctype html>
   .ev { font-weight:600; } .leaving { color:var(--leave); } .arrived { color:var(--arrive); }
 </style></head>
 <body><main>
-  <h1>Location signals</h1>
+  <h1>Smith · location signals</h1>
   <p class="muted"><span id="status">Connecting…</span> · <button id="notify">Enable desktop notifications</button></p>
   <ul id="list"></ul>
   <p id="empty" class="muted">No signals yet. Use “Send test signal” in the phone app’s settings.</p>
@@ -193,7 +194,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     logFile: process.env.LOG_FILE ?? 'signals.jsonl',
   });
   server.listen(port, () => {
-    console.log(`Receiver listening on http://0.0.0.0:${port}`);
+    console.log(`Smith hub listening on http://0.0.0.0:${port}`);
     console.log(`  phone app webhook URL: http://<this-computer's-address>:${port}/signal`);
     if (!process.env.RECEIVER_TOKEN) console.log('  WARNING: RECEIVER_TOKEN not set; anyone who can reach this port can post signals.');
   });

@@ -1,0 +1,28 @@
+# Smith — notes for Claude sessions
+
+Smith is the user's personal assistant project. The user develops it **from an iPhone** in short sessions, so:
+keep replies short and plain, do the work end to end (tests, commit, push), and say clearly what they need to do on the phone.
+
+## Layout
+- `phone/` — Smith for iPhone. Expo SDK 58 / React Native, TypeScript. Logic that can be pure lives in `phone/src/core.ts` and is unit-tested.
+- `hub/` — Smith hub. Zero-dependency Node ESM server (`hub/server.js`).
+- `docs/ROADMAP.md` — milestones; tick items off when done.
+
+## Commands
+```bash
+cd phone && npm test && npm run typecheck      # run both before committing phone changes
+cd hub && npm test
+```
+Expo's API is blocked for `npx expo install` version lookups in this environment; use `EXPO_OFFLINE=1 npx expo install <pkg>`.
+Expo SDK 58 is newer than your training data: check installed type definitions in `node_modules` or https://docs.expo.dev/<page>.md (fetch with curl; the WebFetch tool can't reach it) before using an Expo API.
+
+## Expo / EAS
+- Project `@joshovsaks-team/location-reminders` (slug must stay `location-reminders`; the display name is Smith). Bundle id `com.artificiallyme.smith`.
+- Auth: the Expo token is injected by the network proxy for `api.expo.dev`. Run eas with a placeholder: `EXPO_TOKEN=proxy-injected npx eas-cli@latest <command>`. The token is a robot user with the Developer role.
+- `eas.json` profiles: `preview` (internal iPhone build, channel `preview`), `production`.
+- JS-only changes → `eas update --channel preview`. New native modules or app.json plugin changes → new build.
+- iOS signing needs an App Store Connect API key (`EXPO_ASC_*` env vars); not set up yet.
+
+## Rules
+- Smith's voice must be original: never clone or imitate a real person's or actor's voice.
+- Never ask the user to paste tokens or passwords into chat; use the secure credential form.

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Location Reminders",
+    "name": "Smith",
     "slug": "location-reminders",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.artificiallyme.locationreminders"
+      "bundleIdentifier": "com.artificiallyme.smith"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.artificiallyme.locationreminders"
+      "package": "com.artificiallyme.smith"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -27,8 +27,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Location Reminders uses your location in the background to remind you of tasks when you arrive somewhere and to signal when you leave.",
-          "locationWhenInUsePermission": "Location Reminders uses your location to save places.",
+          "locationAlwaysAndWhenInUsePermission": "Smith uses your location in the background to remind you of tasks when you arrive somewhere and to let your hub know when you leave.",
+          "locationWhenInUsePermission": "Smith uses your location to save places.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true,

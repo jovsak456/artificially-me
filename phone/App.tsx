@@ -223,7 +223,7 @@ function Main() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <View style={styles.rowBetween}>
-        <Text style={styles.h1}>Location reminders</Text>
+        <Text style={styles.h1}>Smith</Text>
         <Pressable onPress={() => setView({ kind: 'settings' })} hitSlop={10}>
           <Text style={styles.link}>Settings</Text>
         </Pressable>
@@ -429,14 +429,14 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
     const fake = newPlace({ id: 'test', name: 'Test place', latitude: 0, longitude: 0, task: 'This is a test' });
     const ok = await postSignal(buildSignal('leaving', fake, s, Date.now()), s);
     setTesting(false);
-    Alert.alert(ok ? 'Delivered ✅' : 'Failed ❌', ok ? 'The receiver accepted the test signal.' : 'Check the URL, token and that the receiver is reachable from your phone.');
+    Alert.alert(ok ? 'Delivered ✅' : 'Failed ❌', ok ? 'The hub accepted the test signal.' : 'Check the URL, token and that the hub is reachable from your phone.');
   };
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Text style={styles.h1}>Signal settings</Text>
       <Text style={styles.muted}>
-        Signals are sent as a JSON POST to this URL. Point it at the included receiver, or at any service that accepts
+        Signals are sent as a JSON POST to this URL. Point it at your Smith hub, or at any service that accepts
         webhooks (Home Assistant, IFTTT, Zapier, n8n, ntfy…).
       </Text>
       <Field label="Webhook URL">
@@ -461,7 +461,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
           secureTextEntry
         />
       </Field>
-      <Field label="Device name (shown to the receiver)">
+      <Field label="Device name (shown to the hub)">
         <TextInput style={styles.input} value={s.deviceName} onChangeText={(deviceName) => set({ deviceName })} />
       </Field>
 
