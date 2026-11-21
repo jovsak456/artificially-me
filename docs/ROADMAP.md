@@ -16,7 +16,7 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 - [x] Expo project, cloud builds and over-the-air updates configured
 - [x] Apple Developer membership → App Store Connect API key → register iPhone → first `preview` build
 - [ ] Try it out on the iPhone: places, arrival reminders, test signal
-- [ ] Host the hub somewhere always-on (or send signals to ntfy.sh as a phone-only alternative)
+- [x] Host the hub somewhere always-on (Cloudflare Workers)
 
 ### 2. Smith speaks
 - [x] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
@@ -29,7 +29,7 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 ### 3. Smith listens and talks back
 - [x] Push-to-talk in the phone app → on-device speech-to-text
 - [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
-- [ ] Deploy the hub to Cloudflare Workers (free) and connect the app
+- [x] Deploy the hub to Cloudflare Workers (free) and connect the app — Smith answers by voice
 - [ ] Give Smith skills as tools (e.g. manage reminders by voice)
 - [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free
