@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "Smith",
+    "slug": "location-reminders",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.artificiallyme.smith"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.artificiallyme.smith"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Smith uses your location in the background to remind you of tasks when you arrive somewhere and to let your hub know when you leave.",
+          "locationWhenInUsePermission": "Smith uses your location to save places.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "motionUsagePermission": false
+        }
+      ],
+      "expo-notifications"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3fe1d0fa-3bc4-4c16-84f5-9ddba99d0adc"
+      }
+    },
+    "owner": "joshovsaks-team",
+    "updates": {
+      "url": "https://u.expo.dev/3fe1d0fa-3bc4-4c16-84f5-9ddba99d0adc"
+    }
+  }
+}

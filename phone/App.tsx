@@ -1,0 +1,540 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import * as Location from 'expo-location';
+
+import {
+  DEFAULT_SETTINGS,
+  MAX_REGIONS,
+  buildSignal,
+  clampRadius,
+  isMonitored,
+  newPlace,
+  regionsFor,
+  validateWebhookUrl,
+  type Place,
+  type Settings,
+} from './src/core';
+import {
+  ensureLocationPermission,
+  isMonitoringActive,
+  onDataChanged,
+  startMonitoring,
+  stopMonitoring,
+} from './src/geofence';
+import { ensureNotificationPermission } from './src/notify';
+import { flushOutbox, postSignal } from './src/signals';
+import {
+  appendLog,
+  clearLog,
+  loadLog,
+  loadMonitoring,
+  loadOutbox,
+  loadPlaces,
+  loadSettings,
+  savePlaces,
+  saveSettings,
+  type LogEntry,
+} from './src/storage';
+
+type View_ = { kind: 'home' } | { kind: 'edit'; place: Place; isNew: boolean } | { kind: 'settings' };
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
+        <Main />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+function Main() {
+  const [view, setView] = useState<View_>({ kind: 'home' });
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const [queued, setQueued] = useState(0);
+  const [monitoring, setMonitoring] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  const reload = useCallback(async () => {
+    const [p, s, l, o, active] = await Promise.all([
+      loadPlaces(),
+      loadSettings(),
+      loadLog(),
+      loadOutbox(),
+      isMonitoringActive(),
+    ]);
+    setPlaces(p);
+    setSettings(s);
+    setLog(l);
+    setQueued(o.length);
+    setMonitoring(active);
+    setLoaded(true);
+    return { places: p, settings: s, active };
+  }, []);
+
+  // Initial load, plus refresh when returning to the app or when the background task changes data.
+  useEffect(() => {
+    (async () => {
+      const { places: p, settings: s, active } = await reload();
+      // If the OS dropped our geofences (reboot, app update) but the user wanted them on, re-arm.
+      if (!active && (await loadMonitoring()) && regionsFor(p).length > 0) {
+        try {
+          await startMonitoring(p);
+        } catch {}
+      }
+      await flushOutbox(s);
+      await reload();
+    })();
+    const sub = AppState.addEventListener('change', async (st) => {
+      if (st === 'active') {
+        const { settings: s } = await reload();
+        await flushOutbox(s);
+        await reload();
+      }
+    });
+    const off = onDataChanged(() => void reload());
+    return () => {
+      sub.remove();
+      off();
+    };
+  }, [reload]);
+
+  const persistPlaces = async (next: Place[]) => {
+    setPlaces(next);
+    await savePlaces(next);
+    if (monitoring) {
+      const n = await startMonitoring(next);
+      setMonitoring(n > 0);
+    }
+  };
+
+  const toggleMonitoring = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (!on) {
+        await stopMonitoring();
+        await appendLog('Monitoring stopped');
+      } else {
+        if (regionsFor(places).length === 0) {
+          Alert.alert('Nothing to watch', 'Add a place with a task or a signal first.');
+          return;
+        }
+        const perm = await ensureLocationPermission();
+        if (!perm.ok) {
+          Alert.alert('Permission needed', perm.reason);
+          return;
+        }
+        await ensureNotificationPermission();
+        const n = await startMonitoring(places);
+        await appendLog(`Monitoring ${n} place(s)`);
+      }
+    } catch (e) {
+      Alert.alert('Could not change monitoring', String(e));
+    } finally {
+      await reload();
+      setBusy(false);
+    }
+  };
+
+  const addHere = async () => {
+    setBusy(true);
+    try {
+      const fg = await Location.requestForegroundPermissionsAsync();
+      if (!fg.granted) {
+        Alert.alert('Permission needed', 'Allow location access to add your current position.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      setView({
+        kind: 'edit',
+        isNew: true,
+        place: newPlace({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      });
+    } catch (e) {
+      Alert.alert('No location fix', String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!loaded) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (view.kind === 'edit') {
+    return (
+      <PlaceEditor
+        initial={view.place}
+        isNew={view.isNew}
+        onCancel={() => setView({ kind: 'home' })}
+        onSave={async (p) => {
+          const next = view.isNew ? [...places, p] : places.map((x) => (x.id === p.id ? p : x));
+          await persistPlaces(next);
+          setView({ kind: 'home' });
+        }}
+        onDelete={async () => {
+          await persistPlaces(places.filter((x) => x.id !== view.place.id));
+          setView({ kind: 'home' });
+        }}
+      />
+    );
+  }
+
+  if (view.kind === 'settings') {
+    return (
+      <SettingsScreen
+        initial={settings}
+        onBack={() => setView({ kind: 'home' })}
+        onSave={async (s) => {
+          await saveSettings(s);
+          setSettings(s);
+          await flushOutbox(s);
+          await reload();
+          setView({ kind: 'home' });
+        }}
+      />
+    );
+  }
+
+  const watched = regionsFor(places).length;
+  const overLimit = places.filter(isMonitored).length > MAX_REGIONS;
+
+  return (
+    <ScrollView contentContainerStyle={styles.page}>
+      <View style={styles.rowBetween}>
+        <Text style={styles.h1}>Smith</Text>
+        <Pressable onPress={() => setView({ kind: 'settings' })} hitSlop={10}>
+          <Text style={styles.link}>Settings</Text>
+        </Pressable>
+      </View>
+
+      <View style={[styles.card, monitoring ? styles.cardOn : null]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.h2}>{monitoring ? 'Tracking is on' : 'Tracking is off'}</Text>
+            <Text style={styles.muted}>
+              {monitoring
+                ? `Watching ${watched} place(s), even when the app is closed.`
+                : 'Turn on to get reminders and send signals.'}
+            </Text>
+          </View>
+          {busy ? <ActivityIndicator /> : <Switch value={monitoring} onValueChange={toggleMonitoring} />}
+        </View>
+        {!settings.webhookUrl && places.some((p) => p.signalOnLeave || p.signalOnArrive) ? (
+          <Text style={styles.warn}>No webhook set — signals won't be sent. Open Settings.</Text>
+        ) : null}
+        {queued > 0 ? <Text style={styles.warn}>{queued} signal(s) waiting to be delivered.</Text> : null}
+        {overLimit ? (
+          <Text style={styles.warn}>Only the first {MAX_REGIONS} active places can be watched at once.</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.rowBetween}>
+        <Text style={styles.h2}>Places</Text>
+        <Pressable style={styles.btn} onPress={addHere} disabled={busy}>
+          <Text style={styles.btnText}>+ Add my location</Text>
+        </Pressable>
+      </View>
+      <Pressable
+        onPress={() => setView({ kind: 'edit', isNew: true, place: newPlace({ latitude: 0, longitude: 0 }) })}
+      >
+        <Text style={[styles.link, { marginBottom: 8 }]}>…or enter coordinates manually</Text>
+      </Pressable>
+
+      {places.length === 0 ? (
+        <Text style={styles.muted}>
+          No places yet. Stand at a spot (home, office, shop) and tap “Add my location”.
+        </Text>
+      ) : (
+        places.map((p) => (
+          <Pressable key={p.id} style={styles.card} onPress={() => setView({ kind: 'edit', isNew: false, place: p })}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.h3}>{p.name}</Text>
+              <Text style={styles.muted}>{p.enabled ? `${p.radius} m` : 'paused'}</Text>
+            </View>
+            {p.task ? <Text style={styles.task}>📝 {p.task}</Text> : null}
+            <Text style={styles.muted}>{describe(p)}</Text>
+          </Pressable>
+        ))
+      )}
+
+      <View style={[styles.rowBetween, { marginTop: 16 }]}>
+        <Text style={styles.h2}>Activity</Text>
+        {log.length ? (
+          <Pressable
+            onPress={async () => {
+              await clearLog();
+              await reload();
+            }}
+          >
+            <Text style={styles.link}>Clear</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {log.length === 0 ? <Text style={styles.muted}>Nothing yet.</Text> : null}
+      {log.slice(0, 30).map((e, i) => (
+        <Text key={i} style={styles.logLine}>
+          <Text style={styles.muted}>{formatTime(e.at)} </Text>
+          {e.text}
+        </Text>
+      ))}
+    </ScrollView>
+  );
+}
+
+function describe(p: Place): string {
+  const parts: string[] = [];
+  if (p.remindOnArrive && p.task.trim()) parts.push(p.remindOnce ? 'remind once on arrival' : 'remind on arrival');
+  if (p.signalOnArrive) parts.push('signal on arrival');
+  if (p.signalOnLeave) parts.push('signal when leaving');
+  return parts.length ? parts.join(' · ') : 'Nothing set up — add a task or a signal';
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function PlaceEditor(props: {
+  initial: Place;
+  isNew: boolean;
+  onSave: (p: Place) => void;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const [p, setP] = useState(props.initial);
+  const [coords, setCoords] = useState(
+    props.initial.latitude || props.initial.longitude
+      ? `${props.initial.latitude.toFixed(6)}, ${props.initial.longitude.toFixed(6)}`
+      : '',
+  );
+  const [radius, setRadius] = useState(String(props.initial.radius));
+  const set = (patch: Partial<Place>) => setP((x) => ({ ...x, ...patch }));
+
+  const save = () => {
+    const m = coords.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    const lat = m ? Number(m[1]) : NaN;
+    const lng = m ? Number(m[2]) : NaN;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) {
+      Alert.alert('Invalid coordinates', 'Use "latitude, longitude", e.g. 52.3702, 4.8952');
+      return;
+    }
+    if (!p.name.trim()) {
+      Alert.alert('Name needed', 'Give this place a name.');
+      return;
+    }
+    props.onSave({ ...p, name: p.name.trim(), latitude: lat, longitude: lng, radius: clampRadius(Number(radius)) });
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+      <Text style={styles.h1}>{props.isNew ? 'New place' : 'Edit place'}</Text>
+
+      <Field label="Name">
+        <TextInput style={styles.input} value={p.name} onChangeText={(name) => set({ name })} placeholder="Home" />
+      </Field>
+      <Field label="Coordinates (latitude, longitude)">
+        <TextInput
+          style={styles.input}
+          value={coords}
+          onChangeText={setCoords}
+          placeholder="52.3702, 4.8952"
+          autoCapitalize="none"
+        />
+      </Field>
+      <Field label="Radius in metres (100–5000; 150+ works best)">
+        <TextInput style={styles.input} value={radius} onChangeText={setRadius} keyboardType="number-pad" />
+      </Field>
+      <Field label="Task to remember here">
+        <TextInput
+          style={[styles.input, { minHeight: 70 }]}
+          value={p.task}
+          onChangeText={(task) => set({ task })}
+          placeholder="Pick up the package"
+          multiline
+        />
+      </Field>
+
+      <Toggle label="Remind me of the task when I arrive" value={p.remindOnArrive} onChange={(v) => set({ remindOnArrive: v })} />
+      <Toggle
+        label="…only once, then clear the task"
+        value={p.remindOnce}
+        onChange={(v) => set({ remindOnce: v })}
+        disabled={!p.remindOnArrive}
+      />
+      <Toggle label="Send a signal when I leave" value={p.signalOnLeave} onChange={(v) => set({ signalOnLeave: v })} />
+      <Toggle label="Send a signal when I arrive" value={p.signalOnArrive} onChange={(v) => set({ signalOnArrive: v })} />
+      <Toggle label="Active" value={p.enabled} onChange={(v) => set({ enabled: v })} />
+
+      <View style={[styles.rowBetween, { marginTop: 20 }]}>
+        <Pressable style={[styles.btn, styles.btnGhost]} onPress={props.onCancel}>
+          <Text style={[styles.btnText, styles.btnGhostText]}>Cancel</Text>
+        </Pressable>
+        <Pressable style={styles.btn} onPress={save}>
+          <Text style={styles.btnText}>Save</Text>
+        </Pressable>
+      </View>
+      {!props.isNew ? (
+        <Pressable
+          style={{ marginTop: 24, alignSelf: 'center' }}
+          onPress={() =>
+            Alert.alert('Delete place?', p.name, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete', style: 'destructive', onPress: props.onDelete },
+            ])
+          }
+        >
+          <Text style={styles.danger}>Delete place</Text>
+        </Pressable>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => void; onBack: () => void }) {
+  const [s, setS] = useState(props.initial);
+  const [testing, setTesting] = useState(false);
+  const set = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
+
+  const validate = () => {
+    const err = validateWebhookUrl(s.webhookUrl);
+    if (err) Alert.alert('Invalid webhook', err);
+    return !err;
+  };
+
+  const test = async () => {
+    if (!validate() || !s.webhookUrl.trim()) return;
+    setTesting(true);
+    const fake = newPlace({ id: 'test', name: 'Test place', latitude: 0, longitude: 0, task: 'This is a test' });
+    const ok = await postSignal(buildSignal('leaving', fake, s, Date.now()), s);
+    setTesting(false);
+    Alert.alert(ok ? 'Delivered ✅' : 'Failed ❌', ok ? 'The hub accepted the test signal.' : 'Check the URL, token and that the hub is reachable from your phone.');
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+      <Text style={styles.h1}>Signal settings</Text>
+      <Text style={styles.muted}>
+        Signals are sent as a JSON POST to this URL. Point it at your Smith hub, or at any service that accepts
+        webhooks (Home Assistant, IFTTT, Zapier, n8n, ntfy…).
+      </Text>
+      <Field label="Webhook URL">
+        <TextInput
+          style={styles.input}
+          value={s.webhookUrl}
+          onChangeText={(webhookUrl) => set({ webhookUrl })}
+          placeholder="https://my-server.example/signal"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+        />
+      </Field>
+      <Field label="Access token (sent as Authorization: Bearer …)">
+        <TextInput
+          style={styles.input}
+          value={s.authToken}
+          onChangeText={(authToken) => set({ authToken })}
+          placeholder="optional"
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+        />
+      </Field>
+      <Field label="Device name (shown to the hub)">
+        <TextInput style={styles.input} value={s.deviceName} onChangeText={(deviceName) => set({ deviceName })} />
+      </Field>
+
+      <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 8 }]} onPress={test} disabled={testing}>
+        <Text style={[styles.btnText, styles.btnGhostText]}>{testing ? 'Sending…' : 'Send test signal'}</Text>
+      </Pressable>
+
+      <View style={[styles.rowBetween, { marginTop: 20 }]}>
+        <Pressable style={[styles.btn, styles.btnGhost]} onPress={props.onBack}>
+          <Text style={[styles.btnText, styles.btnGhostText]}>Cancel</Text>
+        </Pressable>
+        <Pressable style={styles.btn} onPress={() => validate() && props.onSave({ ...s, webhookUrl: s.webhookUrl.trim() })}>
+          <Text style={styles.btnText}>Save</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+function Field(props: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Text style={styles.label}>{props.label}</Text>
+      {props.children}
+    </View>
+  );
+}
+
+function Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <View style={[styles.rowBetween, styles.toggle, props.disabled ? { opacity: 0.4 } : null]}>
+      <Text style={{ flex: 1, fontSize: 15 }}>{props.label}</Text>
+      <Switch value={props.value} onValueChange={props.onChange} disabled={props.disabled} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F6F7F9' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  page: { padding: 16, paddingBottom: 48 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  h1: { fontSize: 24, fontWeight: '700', marginBottom: 12 },
+  h2: { fontSize: 18, fontWeight: '600', marginVertical: 8 },
+  h3: { fontSize: 16, fontWeight: '600' },
+  muted: { color: '#667085', fontSize: 13, marginTop: 2 },
+  warn: { color: '#B54708', fontSize: 13, marginTop: 8 },
+  task: { fontSize: 15, marginTop: 6 },
+  link: { color: '#1570EF', fontSize: 15 },
+  danger: { color: '#D92D20', fontSize: 15 },
+  card: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E4E7EC',
+  },
+  cardOn: { borderColor: '#12B76A', backgroundColor: '#ECFDF3' },
+  label: { fontSize: 13, color: '#344054', marginBottom: 6, fontWeight: '500' },
+  input: {
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#D0D5DD',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+  },
+  toggle: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#E4E7EC' },
+  btn: { backgroundColor: '#1570EF', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 },
+  btnText: { color: '#fff', fontWeight: '600', fontSize: 15, textAlign: 'center' },
+  btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#D0D5DD' },
+  btnGhostText: { color: '#344054' },
+  logLine: { fontSize: 13, paddingVertical: 3 },
+});

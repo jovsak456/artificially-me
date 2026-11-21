@@ -1,0 +1,15 @@
+{
+  "name": "smith-hub",
+  "version": "1.0.0",
+  "description": "Smith's always-on hub. Receives leaving/arrived signals from the Smith phone app.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}
