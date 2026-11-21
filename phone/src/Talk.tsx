@@ -9,7 +9,7 @@ import { loadChat, saveChat } from './storage';
 type Phase = 'idle' | 'listening' | 'thinking';
 
 /** Push-to-talk conversation with Smith. */
-export function Talk({ settings }: { settings: Settings }) {
+export function Talk({ settings, onHoldChange }: { settings: Settings; onHoldChange?: (holding: boolean) => void }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [heard, setHeard] = useState('');
@@ -17,6 +17,7 @@ export function Talk({ settings }: { settings: Settings }) {
   const heardRef = useRef('');
   const turnsRef = useRef<ChatTurn[]>([]);
   const holdingRef = useRef(false);
+  const listeningRef = useRef(false);
 
   useEffect(() => {
     loadChat().then((t) => {
@@ -53,6 +54,7 @@ export function Talk({ settings }: { settings: Settings }) {
     setHeard(text);
   });
   useSpeechRecognitionEvent('end', () => {
+    listeningRef.current = false;
     const text = heardRef.current;
     heardRef.current = '';
     setHeard('');
@@ -61,6 +63,7 @@ export function Talk({ settings }: { settings: Settings }) {
   });
   useSpeechRecognitionEvent('error', (e) => {
     if (e.error === 'no-speech' || e.error === 'aborted') return;
+    listeningRef.current = false;
     setPhase('idle');
     Alert.alert("Smith couldn't hear you", e.message || e.error);
   });
@@ -83,6 +86,7 @@ export function Talk({ settings }: { settings: Settings }) {
     heardRef.current = '';
     setHeard('');
     setPhase('listening');
+    listeningRef.current = true;
     ExpoSpeechRecognitionModule.start({
       lang: 'en-US',
       interimResults: true,
@@ -93,7 +97,10 @@ export function Talk({ settings }: { settings: Settings }) {
 
   const stopListening = () => {
     holdingRef.current = false;
-    if (phase === 'listening') ExpoSpeechRecognitionModule.stop();
+    if (listeningRef.current) {
+      listeningRef.current = false;
+      ExpoSpeechRecognitionModule.stop();
+    }
   };
 
   const recent = turns.slice(-6);
@@ -121,14 +128,29 @@ export function Talk({ settings }: { settings: Settings }) {
         </View>
       ) : null}
 
-      <Pressable
-        onPressIn={startListening}
-        onPressOut={stopListening}
-        disabled={phase === 'thinking'}
+      {/* A raw touch responder instead of Pressable: it refuses to hand the touch to the
+          scrolling page, so sliding your finger while talking doesn't cut you off. */}
+      <View
+        onStartShouldSetResponder={() => phase !== 'thinking'}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={() => {
+          onHoldChange?.(true);
+          void startListening();
+        }}
+        onResponderRelease={() => {
+          onHoldChange?.(false);
+          stopListening();
+        }}
+        onResponderTerminate={() => {
+          onHoldChange?.(false);
+          stopListening();
+        }}
         style={[styles.talk, phase === 'listening' ? styles.talkOn : null, phase === 'thinking' ? { opacity: 0.5 } : null]}
+        accessibilityRole="button"
+        accessibilityLabel="Hold to talk to Smith"
       >
         <Text style={styles.talkText}>{phase === 'listening' ? 'Release to send' : 'Hold to talk'}</Text>
-      </Pressable>
+      </View>
 
       <View style={styles.typeRow}>
         <TextInput

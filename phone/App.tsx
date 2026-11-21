@@ -79,6 +79,8 @@ function Main() {
   const [monitoring, setMonitoring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // While the Talk button is held, the page must not scroll (scrolling steals the touch).
+  const [holdingTalk, setHoldingTalk] = useState(false);
 
   const reload = useCallback(async () => {
     const [p, s, l, o, active] = await Promise.all([
@@ -229,7 +231,7 @@ function Main() {
   const overLimit = places.filter(isMonitored).length > MAX_REGIONS;
 
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <ScrollView contentContainerStyle={styles.page} scrollEnabled={!holdingTalk} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       <View style={styles.rowBetween}>
         <Text style={styles.h1}>Smith</Text>
         <Pressable onPress={() => setView({ kind: 'settings' })} hitSlop={10}>
@@ -237,7 +239,7 @@ function Main() {
         </Pressable>
       </View>
 
-      <Talk settings={settings} />
+      <Talk settings={settings} onHoldChange={setHoldingTalk} />
 
       <View style={[styles.card, monitoring ? styles.cardOn : null]}>
         <View style={styles.rowBetween}>
@@ -358,7 +360,7 @@ function PlaceEditor(props: {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       <Text style={styles.h1}>{props.isNew ? 'New place' : 'Edit place'}</Text>
 
       <Field label="Name">
@@ -463,7 +465,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       <Text style={styles.h1}>Settings</Text>
 
       <Text style={styles.h2}>Smith's voice</Text>
