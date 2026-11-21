@@ -23,6 +23,11 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - JS-only changes → `eas update --channel preview`. New native modules or app.json plugin changes → new build, and bump `expo.version` in app.json first (runtimeVersion follows the app version, which keeps updates from reaching builds that lack the native code).
 - iOS signing credentials (distribution cert + ad hoc profile for the user's iPhone) are stored on Expo; plain `eas build --platform ios --profile preview --non-interactive` works. The ASC API key file was deleted after setup; adding a new device needs a fresh key from the user (`EXPO_ASC_*` env vars) and `--refresh-ad-hoc-provisioning-profile`.
 
+## Cloudflare (hub deployment)
+- Live at https://smith-hub.smith-hub.workers.dev (allowed in this environment's network). `GET /health` shows `{ok, brain, locked}`.
+- Deploy: `cd hub && CLOUDFLARE_API_TOKEN=proxy-injected WRANGLER_SEND_METRICS=false npx wrangler@4.166.0 deploy` (token injected by the proxy for api.cloudflare.com; account and KV ids are in `wrangler.toml`).
+- Secrets `ANTHROPIC_API_KEY` and `SMITH_TOKEN` are set by the user in the Cloudflare dashboard; never ask for them in chat. `keep_vars = true` keeps them across deploys.
+
 ## Cost
 The user wants Smith cheap: hosting on free tiers, on-device speech. Ask before adding anything with a running cost.
 
