@@ -10,11 +10,12 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 
 ## Milestones
 
-### 1. Location skill — *built, pending first iPhone build*
+### 1. Location skill — *built, first iPhone build done*
 - [x] Geofenced arrival reminders and leaving/arrived signals (`phone/`)
 - [x] Hub receives signals, dashboard, per-signal command (`hub/`)
 - [x] Expo project, cloud builds and over-the-air updates configured
-- [ ] Apple Developer membership → App Store Connect API key → register iPhone → first `preview` build
+- [x] Apple Developer membership → App Store Connect API key → register iPhone → first `preview` build
+- [ ] Try it out on the iPhone: places, arrival reminders, test signal
 - [ ] Host the hub somewhere always-on (or send signals to ntfy.sh as a phone-only alternative)
 
 ### 2. Smith speaks
