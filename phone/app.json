@@ -42,7 +42,8 @@
           "motionUsagePermission": false
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-speech-recognition"
     ],
     "runtimeVersion": {
       "policy": "appVersion"
