@@ -36,6 +36,9 @@
         }
       ],
       "expo-notifications"
-    ]
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
   }
 }
