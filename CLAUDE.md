@@ -20,7 +20,7 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - Project `@joshovsaks-team/location-reminders` (slug must stay `location-reminders`; the display name is Smith). Bundle id `com.artificiallyme.smith`.
 - Auth: the Expo token is injected by the network proxy for `api.expo.dev`. Run eas with a placeholder: `EXPO_TOKEN=proxy-injected npx eas-cli@latest <command>`. The token is a robot user with the Developer role.
 - `eas.json` profiles: `preview` (internal iPhone build, channel `preview`), `production`.
-- JS-only changes → `eas update --channel preview`. New native modules or app.json plugin changes → new build.
+- JS-only changes → `eas update --channel preview`. New native modules or app.json plugin changes → new build, and bump `expo.version` in app.json first (runtimeVersion follows the app version, which keeps updates from reaching builds that lack the native code).
 - iOS signing credentials (distribution cert + ad hoc profile for the user's iPhone) are stored on Expo; plain `eas build --platform ios --profile preview --non-interactive` works. The ASC API key file was deleted after setup; adding a new device needs a fresh key from the user (`EXPO_ASC_*` env vars) and `--refresh-ad-hoc-provisioning-profile`.
 
 ## Rules

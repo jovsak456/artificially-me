@@ -24,8 +24,13 @@ import {
   newPlace,
   regionsFor,
   validateWebhookUrl,
+  VOICE_PREVIEW,
+  PITCH_RANGE,
+  RATE_RANGE,
+  clampVoice,
   type Place,
   type Settings,
+  type VoiceOption,
 } from './src/core';
 import {
   ensureLocationPermission,
@@ -36,6 +41,7 @@ import {
 } from './src/geofence';
 import { ensureNotificationPermission } from './src/notify';
 import { flushOutbox, postSignal } from './src/signals';
+import { listVoices, say, stopSpeaking } from './src/speech';
 import {
   appendLog,
   clearLog,
@@ -415,7 +421,27 @@ function PlaceEditor(props: {
 function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => void; onBack: () => void }) {
   const [s, setS] = useState(props.initial);
   const [testing, setTesting] = useState(false);
+  const [voices, setVoices] = useState<VoiceOption[] | null>(null);
+  const [showAllVoices, setShowAllVoices] = useState(false);
   const set = (patch: Partial<Settings>) => setS((x) => ({ ...x, ...patch }));
+
+  useEffect(() => {
+    listVoices().then(setVoices);
+    return () => {
+      void stopSpeaking();
+    };
+  }, []);
+
+  const preview = async (override?: Partial<Settings>) => {
+    await stopSpeaking();
+    void say(VOICE_PREVIEW, { ...s, ...override });
+  };
+  const step = (key: 'voicePitch' | 'voiceRate', delta: number) => {
+    const range = key === 'voicePitch' ? PITCH_RANGE : RATE_RANGE;
+    set({ [key]: clampVoice(s[key] + delta, range) });
+  };
+  const usVoices = (voices ?? []).filter((v) => v.language === 'en-US');
+  const shownVoices = showAllVoices ? voices ?? [] : usVoices.length ? usVoices : voices ?? [];
 
   const validate = () => {
     const err = validateWebhookUrl(s.webhookUrl);
@@ -434,7 +460,61 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <Text style={styles.h1}>Signal settings</Text>
+      <Text style={styles.h1}>Settings</Text>
+
+      <Text style={styles.h2}>Smith's voice</Text>
+      <Toggle
+        label="Speak reminders out loud"
+        value={s.speakReminders}
+        onChange={(v) => set({ speakReminders: v })}
+      />
+      <Text style={[styles.muted, { marginTop: 8 }]}>
+        For the most natural voices, download an Enhanced or Premium English (US) voice in iPhone Settings → Accessibility →
+        Read &amp; Speak → Voices, then come back here.
+      </Text>
+
+      <Text style={[styles.label, { marginTop: 14 }]}>Voice</Text>
+      {voices === null ? (
+        <ActivityIndicator />
+      ) : (
+        <View style={styles.card}>
+          <VoiceRow
+            label="System default"
+            detail="en-US"
+            selected={s.voiceId === ''}
+            onPress={() => {
+              set({ voiceId: '' });
+              void preview({ voiceId: '' });
+            }}
+          />
+          {shownVoices.map((v) => (
+            <VoiceRow
+              key={v.identifier}
+              label={v.name}
+              detail={`${v.tier} · ${v.language}`}
+              selected={s.voiceId === v.identifier}
+              onPress={() => {
+                set({ voiceId: v.identifier });
+                void preview({ voiceId: v.identifier });
+              }}
+            />
+          ))}
+          {voices.length > usVoices.length && usVoices.length > 0 ? (
+            <Pressable onPress={() => setShowAllVoices((x) => !x)} style={{ paddingTop: 10 }}>
+              <Text style={styles.link}>{showAllVoices ? 'Show US English only' : 'Show all English voices'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+
+      <Stepper label="Pitch" value={s.voicePitch} onMinus={() => step('voicePitch', -0.05)} onPlus={() => step('voicePitch', 0.05)} />
+      <Stepper label="Speed" value={s.voiceRate} onMinus={() => step('voiceRate', -0.05)} onPlus={() => step('voiceRate', 0.05)} />
+
+      <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 12 }]} onPress={() => preview()}>
+        <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
+      </Pressable>
+
+      <Text style={[styles.h2, { marginTop: 24 }]}>Signals</Text>
       <Text style={styles.muted}>
         Signals are sent as a JSON POST to this URL. Point it at your Smith hub, or at any service that accepts
         webhooks (Home Assistant, IFTTT, Zapier, n8n, ntfy…).
@@ -478,6 +558,33 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
         </Pressable>
       </View>
     </ScrollView>
+  );
+}
+
+function VoiceRow(props: { label: string; detail: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={props.onPress} style={[styles.rowBetween, styles.voiceRow]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 15, fontWeight: props.selected ? '600' : '400' }}>{props.label}</Text>
+        <Text style={styles.muted}>{props.detail}</Text>
+      </View>
+      <Text style={{ fontSize: 18, color: '#1570EF' }}>{props.selected ? '✓' : ''}</Text>
+    </Pressable>
+  );
+}
+
+function Stepper(props: { label: string; value: number; onMinus: () => void; onPlus: () => void }) {
+  return (
+    <View style={[styles.rowBetween, styles.toggle]}>
+      <Text style={{ flex: 1, fontSize: 15 }}>{props.label}</Text>
+      <Pressable style={styles.stepBtn} onPress={props.onMinus} hitSlop={6}>
+        <Text style={styles.stepText}>−</Text>
+      </Pressable>
+      <Text style={{ width: 48, textAlign: 'center', fontSize: 15 }}>{props.value.toFixed(2)}</Text>
+      <Pressable style={styles.stepBtn} onPress={props.onPlus} hitSlop={6}>
+        <Text style={styles.stepText}>+</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -537,4 +644,15 @@ const styles = StyleSheet.create({
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#D0D5DD' },
   btnGhostText: { color: '#344054' },
   logLine: { fontSize: 13, paddingVertical: 3 },
+  voiceRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#E4E7EC' },
+  stepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#D0D5DD',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: { fontSize: 20, color: '#344054' },
 });

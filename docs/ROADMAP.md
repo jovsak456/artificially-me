@@ -19,8 +19,9 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 - [ ] Host the hub somewhere always-on (or send signals to ntfy.sh as a phone-only alternative)
 
 ### 2. Smith speaks
-- [ ] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
-- [ ] Pick and tune Smith's voice: calm, warm, measured, American
+- [x] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
+- [x] Voice picker with pitch/speed and preview in Settings
+- [ ] Pick and tune Smith's voice on the phone: calm, warm, measured, American
 - [ ] Later: an original designed voice from a voice-design service (e.g. ElevenLabs Voice Design), used by the hub
 
 Voice rule: Smith's voice is **original**. No cloning or imitating a real person's or a character actor's voice.
