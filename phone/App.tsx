@@ -29,8 +29,10 @@ import {
   PITCH_RANGE,
   RATE_RANGE,
   clampVoice,
+  applyActions,
   type Place,
   type Settings,
+  type SmithAction,
   type VoiceOption,
 } from './src/core';
 import {
@@ -133,6 +135,27 @@ function Main() {
       const n = await startMonitoring(next);
       setMonitoring(n > 0);
     }
+  };
+
+  // Smith changed reminders by voice: apply to the latest saved places and re-arm geofences.
+  const applySmithActions = async (actions: SmithAction[]): Promise<string[]> => {
+    let here: { latitude: number; longitude: number } | null = null;
+    if (actions.some((a) => a.type === 'add_place')) {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.granted) {
+          const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+          here = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        }
+      } catch {
+        here = null;
+      }
+    }
+    const { places: next, notes } = applyActions(await loadPlaces(), actions, here);
+    await persistPlaces(next);
+    await appendLog(`Smith updated your places (${actions.length} change${actions.length === 1 ? '' : 's'})`);
+    await reload();
+    return notes;
   };
 
   const toggleMonitoring = async (on: boolean) => {
@@ -239,7 +262,13 @@ function Main() {
         </Pressable>
       </View>
 
-      <Talk settings={settings} onHoldChange={setHoldingTalk} />
+      <Talk
+        settings={settings}
+        places={places}
+        trackingOn={monitoring}
+        onActions={applySmithActions}
+        onHoldChange={setHoldingTalk}
+      />
 
       <View style={[styles.card, monitoring ? styles.cardOn : null]}>
         <View style={styles.rowBetween}>

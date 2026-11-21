@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { activeHistory, type ChatTurn, type Settings } from './core';
+import { activeHistory, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
 import { askSmith } from './ask';
 import { say, stopSpeaking } from './speech';
 import { loadChat, saveChat } from './storage';
@@ -9,7 +9,20 @@ import { loadChat, saveChat } from './storage';
 type Phase = 'idle' | 'listening' | 'thinking';
 
 /** Push-to-talk conversation with Smith. */
-export function Talk({ settings, onHoldChange }: { settings: Settings; onHoldChange?: (holding: boolean) => void }) {
+export function Talk({
+  settings,
+  places,
+  trackingOn,
+  onActions,
+  onHoldChange,
+}: {
+  settings: Settings;
+  places: Place[];
+  trackingOn: boolean;
+  /** Apply Smith's reminder changes; resolves with notes about anything that couldn't be done. */
+  onActions: (actions: SmithAction[]) => Promise<string[]>;
+  onHoldChange?: (holding: boolean) => void;
+}) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [heard, setHeard] = useState('');
@@ -37,7 +50,12 @@ export function Talk({ settings, onHoldChange }: { settings: Settings; onHoldCha
       turnsRef.current = withUser;
       setTurns(withUser);
 
-      const { reply } = await askSmith(question, before, settings);
+      const answer = await askSmith(question, before, settings, { places, trackingOn });
+      let reply = answer.reply;
+      if (answer.actions.length) {
+        const notes = await onActions(answer.actions).catch(() => ["Something went wrong saving that change."]);
+        if (notes.length) reply = `${reply} ${notes.join(' ')}`;
+      }
       const withReply = [...withUser, { role: 'assistant' as const, text: reply, at: Date.now() }];
       turnsRef.current = withReply;
       setTurns(withReply);
@@ -45,7 +63,7 @@ export function Talk({ settings, onHoldChange }: { settings: Settings; onHoldCha
       setPhase('idle');
       void say(reply, settings);
     },
-    [settings],
+    [settings, places, trackingOn, onActions],
   );
 
   useSpeechRecognitionEvent('result', (e) => {

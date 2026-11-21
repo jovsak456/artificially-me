@@ -408,3 +408,88 @@ export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
   if (now - turns[turns.length - 1].at > CONVERSATION_IDLE_MS) return [];
   return turns.slice(-CONVERSATION_MAX_TURNS);
 }
+
+// ---------------------------------------------------------------------------
+// Reminder changes Smith asks for (applied on the phone, which owns the places)
+
+export type SmithAction =
+  | { type: 'set_task'; placeId: string; task: string; remindOnce: boolean }
+  | { type: 'clear_task'; placeId: string }
+  | { type: 'add_place'; name: string; task: string; remindOnce: boolean }
+  | { type: 'set_active'; placeId: string; active: boolean };
+
+/** Keep only well-formed actions from the hub's reply. */
+export function parseActions(raw: unknown): SmithAction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SmithAction[] = [];
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  for (const a of raw.slice(0, 10)) {
+    if (!a || typeof a !== 'object') continue;
+    const x = a as Record<string, unknown>;
+    if (x.type === 'set_task' && str(x.placeId) && str(x.task)) {
+      out.push({ type: 'set_task', placeId: str(x.placeId), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
+    } else if (x.type === 'clear_task' && str(x.placeId)) {
+      out.push({ type: 'clear_task', placeId: str(x.placeId) });
+    } else if (x.type === 'add_place' && str(x.name)) {
+      out.push({ type: 'add_place', name: str(x.name).slice(0, 100), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
+    } else if (x.type === 'set_active' && str(x.placeId) && typeof x.active === 'boolean') {
+      out.push({ type: 'set_active', placeId: str(x.placeId), active: x.active });
+    }
+  }
+  return out;
+}
+
+/**
+ * Apply Smith's actions to the places. `here` is the current position, needed
+ * only for add_place. Returns the new list and notes about anything skipped.
+ */
+export function applyActions(
+  places: Place[],
+  actions: SmithAction[],
+  here: { latitude: number; longitude: number } | null,
+): { places: Place[]; notes: string[] } {
+  let next = places.map((p) => ({ ...p }));
+  const notes: string[] = [];
+  const update = (id: string, patch: Partial<Place>) => {
+    if (!next.some((p) => p.id === id)) {
+      notes.push("One of the places I tried to change isn't saved any more.");
+      return;
+    }
+    next = next.map((p) => (p.id === id ? { ...p, ...patch } : p));
+  };
+  for (const a of actions) {
+    switch (a.type) {
+      case 'set_task':
+        update(a.placeId, { task: a.task, remindOnce: a.remindOnce, remindOnArrive: true });
+        break;
+      case 'clear_task':
+        update(a.placeId, { task: '' });
+        break;
+      case 'set_active':
+        update(a.placeId, { enabled: a.active });
+        break;
+      case 'add_place':
+        if (!here) {
+          notes.push(`I couldn't get your location, so ${a.name} wasn't saved.`);
+          break;
+        }
+        next.push(
+          newPlace({
+            name: a.name,
+            latitude: here.latitude,
+            longitude: here.longitude,
+            task: a.task,
+            remindOnArrive: true,
+            remindOnce: a.remindOnce,
+          }),
+        );
+        break;
+    }
+  }
+  return { places: next, notes };
+}
+
+/** What the hub needs to know about the places to talk about them. */
+export function placesForSmith(places: Place[]) {
+  return places.map((p) => ({ id: p.id, name: p.name, task: p.task, remindOnce: p.remindOnce, enabled: p.enabled }));
+}

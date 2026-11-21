@@ -1,4 +1,4 @@
-import { activeHistory, hubEndpoint, type ChatTurn, type Settings } from './core';
+import { activeHistory, hubEndpoint, parseActions, placesForSmith, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
 
 const TIMEOUT_MS = 45_000;
 
@@ -22,9 +22,19 @@ function localTime(d: Date): string {
  * Ask Smith something via the hub. Always resolves with something Smith can
  * say, so the caller never has to handle errors separately.
  */
-export async function askSmith(text: string, turns: ChatTurn[], settings: Settings): Promise<{ reply: string; ok: boolean }> {
+export interface AskContext {
+  places: Place[];
+  trackingOn: boolean;
+}
+
+export async function askSmith(
+  text: string,
+  turns: ChatTurn[],
+  settings: Settings,
+  context: AskContext,
+): Promise<{ reply: string; ok: boolean; actions: SmithAction[] }> {
   const url = hubEndpoint(settings, '/ask');
-  if (!url) return { ok: false, reply: "I'm not connected to my hub yet. Add the hub address in Settings." };
+  if (!url) return { ok: false, actions: [], reply: "I'm not connected to my hub yet. Add the hub address in Settings." };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -39,14 +49,16 @@ export async function askSmith(text: string, turns: ChatTurn[], settings: Settin
         text,
         history: activeHistory(turns, Date.now()).map(({ role, text }) => ({ role, text })),
         localTime: localTime(new Date()),
+        places: placesForSmith(context.places),
+        trackingOn: context.trackingOn,
       }),
     });
-    if (res.status === 401) return { ok: false, reply: "My hub didn't accept the access token. Check it in Settings." };
-    const body = (await res.json().catch(() => null)) as { reply?: string } | null;
-    if (body?.reply) return { ok: res.ok, reply: body.reply };
-    return { ok: false, reply: `My hub answered with an error, code ${res.status}.` };
+    if (res.status === 401) return { ok: false, actions: [], reply: "My hub didn't accept the access token. Check it in Settings." };
+    const body = (await res.json().catch(() => null)) as { reply?: string; actions?: unknown } | null;
+    if (body?.reply) return { ok: res.ok, reply: body.reply, actions: res.ok ? parseActions(body.actions) : [] };
+    return { ok: false, actions: [], reply: `My hub answered with an error, code ${res.status}.` };
   } catch {
-    return { ok: false, reply: "I couldn't reach my hub. Check your connection and try again." };
+    return { ok: false, actions: [], reply: "I couldn't reach my hub. Check your connection and try again." };
   } finally {
     clearTimeout(timer);
   }

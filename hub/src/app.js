@@ -1,7 +1,7 @@
 // The Smith hub as a plain web-standard handler: (Request) => Response.
 // The same code runs under Node (server.js) and on Cloudflare Workers (src/worker.js).
 import { DASHBOARD } from './dashboard.js';
-import { buildRequest, describeError, parseAsk, replyFrom } from './smith.js';
+import { describeError, parseAsk, runAsk } from './smith.js';
 
 const MAX_BODY = 64 * 1024;
 const EVENTS = new Set(['leaving', 'arrived']);
@@ -77,8 +77,8 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     const parsed = parseAsk(body);
     if (parsed.error) return json(400, { error: parsed.error });
     try {
-      const response = await anthropic.beta.messages.create(buildRequest(parsed));
-      return json(200, { reply: replyFrom(response), model: response.model });
+      const { reply, actions, model } = await runAsk(anthropic, parsed);
+      return json(200, { reply, actions, model });
     } catch (e) {
       const d = describeError(e);
       log(`ask failed: ${d.error}: ${e?.message ?? e}`);

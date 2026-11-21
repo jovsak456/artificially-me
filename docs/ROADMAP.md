@@ -30,7 +30,8 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [x] Push-to-talk in the phone app → on-device speech-to-text
 - [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
 - [x] Deploy the hub to Cloudflare Workers (free) and connect the app — Smith answers by voice
-- [ ] Give Smith skills as tools (e.g. manage reminders by voice)
+- [x] Smith manages place reminders by voice (tools on the hub; the phone applies the changes)
+- [ ] More skills as tools
 - [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free
 

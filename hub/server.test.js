@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createHubServer, validateSignal } from './server.js';
 import { createApp } from './src/app.js';
 import { memoryStore, kvStore } from './src/stores.js';
-import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk } from './src/smith.js';
+import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
   id: 'abc',
@@ -118,7 +118,10 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal(p.thinking, undefined);
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.match(p.messages[2].content, /^\(It is now Saturday, November 21, 7:42 PM for the user\.\)\n\nShould I go for a walk\?$/);
+  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
+  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'set_place_active']);
+  assert.ok(p.tools.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
+  assert.equal('tool_choice' in p, false);
   assert.doesNotMatch(p.system, /2026|November/); // stays stable so it can be cached
 });
 
@@ -165,4 +168,74 @@ test('Node server serves the app end to end', async () => {
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+// --- reminder tools ---------------------------------------------------------
+
+const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input });
+const places = [
+  { id: 'shop', name: 'Shop', task: 'buy milk', enabled: true },
+  { id: 'gym', name: 'Gym', task: '', enabled: false },
+];
+
+test('Smith adds to a task with a tool, gets the result back, and the phone receives the action', async () => {
+  const claude = fakeClaude((params) => {
+    const last = params.messages[params.messages.length - 1];
+    if (typeof last.content === 'string') {
+      assert.match(last.content, /id shop, "Shop", task: "buy milk"/);
+      assert.match(last.content, /id gym, "Gym", no task, paused/);
+      return { model: MODEL, stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 's' }, toolUse('t1', 'set_place_task', { place_id: 'shop', task: 'buy milk and eggs', remind_once: true })] };
+    }
+    // Second round: the assistant turn came back unchanged, then the tool result.
+    assert.equal(params.messages.at(-2).content[0].type, 'thinking');
+    assert.deepEqual(last.content, [{ type: 'tool_result', tool_use_id: 't1', content: 'Task for "Shop" set to "buy milk and eggs".' }]);
+    return textReply("Done. I'll remind you about milk and eggs at the shop.");
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'add eggs to my shop list', places, trackingOn: true } }))).json();
+  assert.equal(r.reply, "Done. I'll remind you about milk and eggs at the shop.");
+  assert.deepEqual(r.actions, [{ type: 'set_task', placeId: 'shop', task: 'buy milk and eggs', remindOnce: true }]);
+  assert.equal(claude.calls.length, 2);
+});
+
+test('tool calls for unknown places come back as errors and produce no action', async () => {
+  const claude = fakeClaude((params) => {
+    const last = params.messages.at(-1);
+    if (typeof last.content === 'string') return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('t1', 'clear_place_task', { place_id: 'office' })] };
+    assert.equal(last.content[0].is_error, true);
+    return textReply("I don't have a place called office saved.");
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'clear the office task', places } }))).json();
+  assert.deepEqual(r.actions, []);
+  assert.match(r.reply, /office/);
+});
+
+test('the tool loop stops after a few rounds', async () => {
+  let n = 0;
+  const claude = fakeClaude(() => ({ model: MODEL, stop_reason: 'tool_use', content: [toolUse(`t${++n}`, 'set_place_active', { place_id: 'gym', active: true })] }));
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'resume the gym', places } }))).json();
+  assert.equal(claude.calls.length, MAX_ROUNDS);
+  assert.equal(r.reply, 'Done.');
+  assert.equal(r.actions.length, MAX_ROUNDS);
+});
+
+test('toolToAction covers every tool and keeps its working copy current', () => {
+  const copy = places.map((p) => ({ ...p, paused: p.enabled === false }));
+  assert.deepEqual(toolToAction('add_place_here', { name: ' Gym 2 ', task: '', remind_once: false }, copy).action, { type: 'add_place', name: 'Gym 2', task: '', remindOnce: false });
+  assert.equal(copy.length, 3);
+  assert.deepEqual(toolToAction('set_place_active', { place_id: 'gym', active: true }, copy).action, { type: 'set_active', placeId: 'gym', active: true });
+  assert.equal(copy[1].paused, false);
+  assert.ok(toolToAction('set_place_task', { place_id: 'shop', task: '  ', remind_once: false }, copy).error);
+  assert.ok(toolToAction('add_place_here', { name: '', task: '', remind_once: false }, copy).error);
+  assert.ok(toolToAction('launch_rocket', {}, copy).error);
+});
+
+test('parseAsk validates places', () => {
+  assert.ok(parseAsk({ text: 'hi', places: 'nope' }).error);
+  assert.ok(parseAsk({ text: 'hi', places: [{ name: 'x' }] }).error);
+  const ok = parseAsk({ text: 'hi', places, trackingOn: true });
+  assert.equal(ok.places[1].paused, true);
+  assert.equal(ok.trackingOn, true);
 });

@@ -195,3 +195,49 @@ test('conversation history resets after a quiet spell and is capped', () => {
   assert.equal(activeHistory(turns, T + 29 + CONVERSATION_IDLE_MS + 1).length, 0);
   assert.deepEqual(activeHistory([], T), []);
 });
+
+import { applyActions, parseActions, placesForSmith } from '../src/core.ts';
+
+test('parseActions keeps only well-formed actions', () => {
+  const acts = parseActions([
+    { type: 'set_task', placeId: 'shop', task: ' buy eggs ', remindOnce: true },
+    { type: 'set_task', placeId: 'shop', task: '' },
+    { type: 'add_place', name: 'Gym', task: '', remindOnce: false },
+    { type: 'set_active', placeId: 'home', active: 'yes' },
+    { type: 'delete_everything' },
+    null,
+  ]);
+  assert.deepEqual(acts, [
+    { type: 'set_task', placeId: 'shop', task: 'buy eggs', remindOnce: true },
+    { type: 'add_place', name: 'Gym', task: '', remindOnce: false },
+  ]);
+  assert.deepEqual(parseActions('nope'), []);
+});
+
+test('applyActions changes tasks, pauses places and saves new ones here', () => {
+  const start = [{ ...home, task: '' }, { ...shop, remindOnArrive: false }];
+  const { places: next, notes } = applyActions(
+    start,
+    [
+      { type: 'set_task', placeId: 'shop', task: 'buy eggs', remindOnce: false },
+      { type: 'set_active', placeId: 'home', active: false },
+      { type: 'add_place', name: 'Gym', task: 'return towel', remindOnce: true },
+      { type: 'clear_task', placeId: 'gone' },
+    ],
+    { latitude: 1, longitude: 2 },
+  );
+  assert.equal(next.find((p) => p.id === 'shop')?.task, 'buy eggs');
+  assert.equal(next.find((p) => p.id === 'shop')?.remindOnArrive, true);
+  assert.equal(next.find((p) => p.id === 'home')?.enabled, false);
+  const gym = next.find((p) => p.name === 'Gym');
+  assert.ok(gym && gym.latitude === 1 && gym.task === 'return towel' && gym.remindOnce);
+  assert.equal(notes.length, 1);
+  assert.equal(start[1].task, 'Buy milk'); // original untouched
+});
+
+test('applyActions without a location skips new places with a note', () => {
+  const { places: next, notes } = applyActions([home], [{ type: 'add_place', name: 'Gym', task: '', remindOnce: false }], null);
+  assert.equal(next.length, 1);
+  assert.match(notes[0], /couldn't get your location/);
+  assert.deepEqual(Object.keys(placesForSmith([home])[0]).sort(), ['enabled', 'id', 'name', 'remindOnce', 'task']);
+});
