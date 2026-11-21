@@ -27,9 +27,11 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 Voice rule: Smith's voice is **original**. No cloning or imitating a real person's or a character actor's voice.
 
 ### 3. Smith listens and talks back
-- [ ] Push-to-talk in the phone app → speech-to-text
-- [ ] Hub sends the text to a language model with Smith's personality and the available skills as tools
-- [ ] Reply spoken back in Smith's voice
+- [x] Push-to-talk in the phone app → on-device speech-to-text
+- [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
+- [ ] Deploy the hub to Cloudflare Workers (free) and connect the app
+- [ ] Give Smith skills as tools (e.g. manage reminders by voice)
+- [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free
 
 ### 4. Smith remembers
@@ -46,6 +48,7 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 | Decision | Why |
 |---|---|
 | Expo / React Native for the phone | One codebase, cloud builds and OTA updates — workable without a computer |
-| Zero-dependency Node for the hub | Runs anywhere, nothing to maintain until we need more |
+| Hub as a web-standard handler on Cloudflare Workers (free), also runnable on Node | Always on at no cost; only Claude usage is paid |
+| Claude Sonnet 5.5 at low effort for conversation | User's choice: good answers at roughly $4–6/month |
 | Plain JSON webhooks between parts | Easy to test, and any other service can join in |
 | Develop from the phone with Claude Code | Sessions start ready via the `artificially-me` cloud environment |

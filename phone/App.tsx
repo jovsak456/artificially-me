@@ -23,7 +23,8 @@ import {
   isMonitored,
   newPlace,
   regionsFor,
-  validateWebhookUrl,
+  validateHubUrl,
+  normalizeHubUrl,
   VOICE_PREVIEW,
   PITCH_RANGE,
   RATE_RANGE,
@@ -42,6 +43,7 @@ import {
 import { ensureNotificationPermission } from './src/notify';
 import { flushOutbox, postSignal } from './src/signals';
 import { listVoices, say, stopSpeaking } from './src/speech';
+import { Talk } from './src/Talk';
 import {
   appendLog,
   clearLog,
@@ -235,6 +237,8 @@ function Main() {
         </Pressable>
       </View>
 
+      <Talk settings={settings} />
+
       <View style={[styles.card, monitoring ? styles.cardOn : null]}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
@@ -247,8 +251,8 @@ function Main() {
           </View>
           {busy ? <ActivityIndicator /> : <Switch value={monitoring} onValueChange={toggleMonitoring} />}
         </View>
-        {!settings.webhookUrl && places.some((p) => p.signalOnLeave || p.signalOnArrive) ? (
-          <Text style={styles.warn}>No webhook set — signals won't be sent. Open Settings.</Text>
+        {!settings.hubUrl && places.some((p) => p.signalOnLeave || p.signalOnArrive) ? (
+          <Text style={styles.warn}>No hub address set — signals won't be sent. Open Settings.</Text>
         ) : null}
         {queued > 0 ? <Text style={styles.warn}>{queued} signal(s) waiting to be delivered.</Text> : null}
         {overLimit ? (
@@ -444,13 +448,13 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
   const shownVoices = showAllVoices ? voices ?? [] : usVoices.length ? usVoices : voices ?? [];
 
   const validate = () => {
-    const err = validateWebhookUrl(s.webhookUrl);
-    if (err) Alert.alert('Invalid webhook', err);
+    const err = validateHubUrl(s.hubUrl);
+    if (err) Alert.alert('Invalid hub address', err);
     return !err;
   };
 
   const test = async () => {
-    if (!validate() || !s.webhookUrl.trim()) return;
+    if (!validate() || !s.hubUrl.trim()) return;
     setTesting(true);
     const fake = newPlace({ id: 'test', name: 'Test place', latitude: 0, longitude: 0, task: 'This is a test' });
     const ok = await postSignal(buildSignal('leaving', fake, s, Date.now()), s);
@@ -514,28 +518,27 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
         <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
       </Pressable>
 
-      <Text style={[styles.h2, { marginTop: 24 }]}>Signals</Text>
+      <Text style={[styles.h2, { marginTop: 24 }]}>Smith hub</Text>
       <Text style={styles.muted}>
-        Signals are sent as a JSON POST to this URL. Point it at your Smith hub, or at any service that accepts
-        webhooks (Home Assistant, IFTTT, Zapier, n8n, ntfy…).
+        The hub is Smith's brain: it answers your questions and receives your leaving and arriving signals.
       </Text>
-      <Field label="Webhook URL">
+      <Field label="Hub address">
         <TextInput
           style={styles.input}
-          value={s.webhookUrl}
-          onChangeText={(webhookUrl) => set({ webhookUrl })}
-          placeholder="https://my-server.example/signal"
+          value={s.hubUrl}
+          onChangeText={(hubUrl) => set({ hubUrl })}
+          placeholder="https://smith-hub.your-name.workers.dev"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
         />
       </Field>
-      <Field label="Access token (sent as Authorization: Bearer …)">
+      <Field label="Hub token (the SMITH_TOKEN passphrase)">
         <TextInput
           style={styles.input}
           value={s.authToken}
           onChangeText={(authToken) => set({ authToken })}
-          placeholder="optional"
+          placeholder="passphrase"
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry
@@ -546,14 +549,14 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
       </Field>
 
       <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 8 }]} onPress={test} disabled={testing}>
-        <Text style={[styles.btnText, styles.btnGhostText]}>{testing ? 'Sending…' : 'Send test signal'}</Text>
+        <Text style={[styles.btnText, styles.btnGhostText]}>{testing ? 'Checking…' : 'Test hub connection'}</Text>
       </Pressable>
 
       <View style={[styles.rowBetween, { marginTop: 20 }]}>
         <Pressable style={[styles.btn, styles.btnGhost]} onPress={props.onBack}>
           <Text style={[styles.btnText, styles.btnGhostText]}>Cancel</Text>
         </Pressable>
-        <Pressable style={styles.btn} onPress={() => validate() && props.onSave({ ...s, webhookUrl: s.webhookUrl.trim() })}>
+        <Pressable style={styles.btn} onPress={() => validate() && props.onSave({ ...s, hubUrl: normalizeHubUrl(s.hubUrl) })}>
           <Text style={styles.btnText}>Save</Text>
         </Pressable>
       </View>

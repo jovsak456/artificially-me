@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smith",
     "slug": "location-reminders",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -43,7 +43,13 @@
         }
       ],
       "expo-notifications",
-      "expo-speech-recognition"
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Smith listens while you hold the Talk button so you can ask it questions.",
+          "speechRecognitionPermission": "Smith turns what you say into text so it can answer you."
+        }
+      ]
     ],
     "runtimeVersion": {
       "policy": "appVersion"

@@ -30,8 +30,8 @@ export interface Place {
 }
 
 export interface Settings {
-  /** Where signals are POSTed. Empty = signals disabled. */
-  webhookUrl: string;
+  /** Smith hub address, e.g. https://smith-hub.example.workers.dev. Empty = no hub. */
+  hubUrl: string;
   /** Sent as `Authorization: Bearer <token>` so the hub can reject strangers. */
   authToken: string;
   /** Free-form name so the hub knows who the signal is from. */
@@ -92,7 +92,7 @@ export const MIN_RADIUS = 100;
 export const MAX_RADIUS = 5000;
 
 export const DEFAULT_SETTINGS: Settings = {
-  webhookUrl: '',
+  hubUrl: '',
   authToken: '',
   deviceName: 'My phone',
   speakReminders: true,
@@ -178,11 +178,22 @@ export function presenceAt(
   return out;
 }
 
-export function validateWebhookUrl(url: string): string | null {
+export function validateHubUrl(url: string): string | null {
   const u = url.trim();
   if (u === '') return null;
-  if (!/^https?:\/\/[^\s/]+/i.test(u)) return 'Webhook URL must start with http:// or https://';
+  if (!/^https?:\/\/[^\s/]+/i.test(u)) return 'The hub address must start with https:// (or http:// on your home network)';
   return null;
+}
+
+/** Normalise what the user typed: trim, drop trailing slashes and an old "/signal" suffix. */
+export function normalizeHubUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '').replace(/\/signal$/, '');
+}
+
+/** Full URL of a hub endpoint, or '' when no hub is set. */
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask'): string {
+  const base = normalizeHubUrl(settings.hubUrl);
+  return base ? base + path : '';
 }
 
 /**
@@ -232,7 +243,7 @@ export function planEvent(
   let placePatch: Partial<Place> | null = null;
   const notes: string[] = [];
   const task = place.task.trim();
-  const signalsOn = settings.webhookUrl.trim() !== '';
+  const signalsOn = settings.hubUrl.trim() !== '';
 
   if (kind === 'enter') {
     if (place.remindOnArrive && task) {
@@ -376,3 +387,24 @@ export function rankVoices(
 
 export const VOICE_PREVIEW =
   "Good evening. I'm Smith. You've arrived at Home. A reminder: the package is by the front door.";
+
+// ---------------------------------------------------------------------------
+// Talking with Smith
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/** After this long without talking, Smith starts a fresh conversation. */
+export const CONVERSATION_IDLE_MS = 10 * 60 * 1000;
+export const CONVERSATION_MAX_TURNS = 20;
+
+/** The part of the conversation to send with the next question. */
+export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
+  if (turns.length === 0) return [];
+  if (now - turns[turns.length - 1].at > CONVERSATION_IDLE_MS) return [];
+  return turns.slice(-CONVERSATION_MAX_TURNS);
+}

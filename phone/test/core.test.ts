@@ -12,7 +12,11 @@ import {
   presenceAt,
   pruneOutbox,
   regionsFor,
-  validateWebhookUrl,
+  validateHubUrl,
+  normalizeHubUrl,
+  hubEndpoint,
+  activeHistory,
+  CONVERSATION_IDLE_MS,
   clampRadius,
   DEFAULT_SETTINGS,
   greeting,
@@ -23,7 +27,7 @@ import {
   voiceTier,
 } from '../src/core.ts';
 
-const settings: Settings = { ...DEFAULT_SETTINGS, webhookUrl: 'https://example.test/hook', authToken: 't', deviceName: 'Phone' };
+const settings: Settings = { ...DEFAULT_SETTINGS, hubUrl: 'https://example.test', authToken: 't', deviceName: 'Phone' };
 const home: Place = newPlace({
   id: 'home',
   name: 'Home',
@@ -83,7 +87,7 @@ test('boundary bounce within the cooldown does not resend', () => {
 });
 
 test('no signal when no webhook is configured', () => {
-  const plan = planEvent('exit', 'home', places, { ...settings, webhookUrl: '' }, EMPTY_STATE, T);
+  const plan = planEvent('exit', 'home', places, { ...settings, hubUrl: '' }, EMPTY_STATE, T);
   assert.equal(plan.signal, null);
 });
 
@@ -125,9 +129,9 @@ test('distanceMeters is roughly right', () => {
 });
 
 test('validation helpers', () => {
-  assert.equal(validateWebhookUrl(''), null);
-  assert.equal(validateWebhookUrl('https://x.y/z'), null);
-  assert.ok(validateWebhookUrl('ftp://x'));
+  assert.equal(validateHubUrl(''), null);
+  assert.equal(validateHubUrl('https://x.y/z'), null);
+  assert.ok(validateHubUrl('ftp://x'));
   assert.equal(clampRadius(10), 100);
   assert.equal(clampRadius(99999), 5000);
   assert.equal(clampRadius(NaN), 100);
@@ -174,4 +178,20 @@ test('voices: premium detected from identifier, novelty and non-English removed,
     { identifier: 'com.apple.voice.compact.fr-FR.Thomas', name: 'Thomas', language: 'fr-FR', quality: 'Default' },
   ]);
   assert.deepEqual(ranked.map((v) => v.name), ['Zoe', 'Evan', 'Samantha', 'Daniel']);
+});
+
+test('hub addresses: old webhook URLs and trailing slashes are normalised', () => {
+  assert.equal(normalizeHubUrl(' https://hub.example/signal '), 'https://hub.example');
+  assert.equal(normalizeHubUrl('https://hub.example//'), 'https://hub.example');
+  assert.equal(hubEndpoint({ hubUrl: 'https://hub.example/' }, '/ask'), 'https://hub.example/ask');
+  assert.equal(hubEndpoint({ hubUrl: 'https://hub.example/signal' }, '/signal'), 'https://hub.example/signal');
+  assert.equal(hubEndpoint({ hubUrl: '' }, '/ask'), '');
+});
+
+test('conversation history resets after a quiet spell and is capped', () => {
+  const t = (i: number, at: number) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', text: String(i), at });
+  const turns = Array.from({ length: 30 }, (_, i) => t(i, T + i));
+  assert.equal(activeHistory(turns, T + 30).length, 20);
+  assert.equal(activeHistory(turns, T + 29 + CONVERSATION_IDLE_MS + 1).length, 0);
+  assert.deepEqual(activeHistory([], T), []);
 });
