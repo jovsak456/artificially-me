@@ -5,7 +5,7 @@ keep replies short and plain, do the work end to end (tests, commit, push), and 
 
 ## Layout
 - `phone/` — Smith for iPhone. Expo SDK 58 / React Native, TypeScript. Logic that can be pure lives in `phone/src/core.ts` and is unit-tested.
-- `hub/` — Smith hub. Zero-dependency Node ESM server (`hub/server.js`).
+- `hub/` — Smith hub. Web-standard handler (`hub/src/app.js`) run by Cloudflare Workers (`src/worker.js`, the real deployment) and Node (`server.js`, local). Smith's prompt and Claude call: `hub/src/smith.js` (model `claude-sonnet-5-5`, chosen by the user for cost; don't change without asking).
 - `docs/ROADMAP.md` — milestones; tick items off when done.
 
 ## Commands
@@ -20,8 +20,16 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - Project `@joshovsaks-team/location-reminders` (slug must stay `location-reminders`; the display name is Smith). Bundle id `com.artificiallyme.smith`.
 - Auth: the Expo token is injected by the network proxy for `api.expo.dev`. Run eas with a placeholder: `EXPO_TOKEN=proxy-injected npx eas-cli@latest <command>`. The token is a robot user with the Developer role.
 - `eas.json` profiles: `preview` (internal iPhone build, channel `preview`), `production`.
-- JS-only changes → `eas update --channel preview`. New native modules or app.json plugin changes → new build.
-- iOS signing needs an App Store Connect API key (`EXPO_ASC_*` env vars); not set up yet.
+- JS-only changes → `EXPO_TOKEN=proxy-injected npx eas-cli@latest update --channel preview --environment preview --platform ios --message "..." --non-interactive`. The user gets it by closing and reopening Smith (sometimes twice). New native modules or app.json plugin changes → new build, and bump `expo.version` in app.json first (runtimeVersion follows the app version, which keeps updates from reaching builds that lack the native code).
+- iOS signing credentials (distribution cert + ad hoc profile for the user's iPhone) are stored on Expo; plain `eas build --platform ios --profile preview --non-interactive` works. The ASC API key file was deleted after setup; adding a new device needs a fresh key from the user (`EXPO_ASC_*` env vars) and `--refresh-ad-hoc-provisioning-profile`.
+
+## Cloudflare (hub deployment)
+- Live at https://smith-hub.smith-hub.workers.dev (allowed in this environment's network). `GET /health` shows `{ok, brain, locked}`.
+- Deploy: `cd hub && CLOUDFLARE_API_TOKEN=proxy-injected WRANGLER_SEND_METRICS=false npx wrangler@4.166.0 deploy` (token injected by the proxy for api.cloudflare.com; account and KV ids are in `wrangler.toml`).
+- Secrets `ANTHROPIC_API_KEY` and `SMITH_TOKEN` are set by the user in the Cloudflare dashboard; never ask for them in chat. `keep_vars = true` keeps them across deploys.
+
+## Cost
+The user wants Smith cheap: hosting on free tiers, on-device speech. Ask before adding anything with a running cost.
 
 ## Rules
 - Smith's voice must be original: never clone or imitate a real person's or actor's voice.

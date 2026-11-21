@@ -30,12 +30,20 @@ export interface Place {
 }
 
 export interface Settings {
-  /** Where signals are POSTed. Empty = signals disabled. */
-  webhookUrl: string;
+  /** Smith hub address, e.g. https://smith-hub.example.workers.dev. Empty = no hub. */
+  hubUrl: string;
   /** Sent as `Authorization: Bearer <token>` so the hub can reject strangers. */
   authToken: string;
   /** Free-form name so the hub knows who the signal is from. */
   deviceName: string;
+  /** Smith reads arrival reminders aloud. */
+  speakReminders: boolean;
+  /** iOS voice identifier; empty = the system's default English voice. */
+  voiceId: string;
+  /** 1.0 = normal. */
+  voicePitch: number;
+  /** 1.0 = normal speed. */
+  voiceRate: number;
 }
 
 export type Presence = 'inside' | 'outside';
@@ -61,6 +69,8 @@ export interface SignalPayload {
 export interface Reminder {
   title: string;
   body: string;
+  /** What Smith says out loud. */
+  spoken: string;
 }
 
 export interface Plan {
@@ -81,7 +91,16 @@ export const MAX_REGIONS = 20;
 export const MIN_RADIUS = 100;
 export const MAX_RADIUS = 5000;
 
-export const DEFAULT_SETTINGS: Settings = { webhookUrl: '', authToken: '', deviceName: 'My phone' };
+export const DEFAULT_SETTINGS: Settings = {
+  hubUrl: '',
+  authToken: '',
+  deviceName: 'My phone',
+  speakReminders: true,
+  voiceId: '',
+  // Slightly lower and slower than default: calm and unhurried.
+  voicePitch: 0.95,
+  voiceRate: 0.9,
+};
 export const EMPTY_STATE: TrackerState = { presence: {}, lastFired: {} };
 
 export function newPlace(partial: Partial<Place> & Pick<Place, 'latitude' | 'longitude'>): Place {
@@ -159,11 +178,22 @@ export function presenceAt(
   return out;
 }
 
-export function validateWebhookUrl(url: string): string | null {
+export function validateHubUrl(url: string): string | null {
   const u = url.trim();
   if (u === '') return null;
-  if (!/^https?:\/\/[^\s/]+/i.test(u)) return 'Webhook URL must start with http:// or https://';
+  if (!/^https?:\/\/[^\s/]+/i.test(u)) return 'The hub address must start with https:// (or http:// on your home network)';
   return null;
+}
+
+/** Normalise what the user typed: trim, drop trailing slashes and an old "/signal" suffix. */
+export function normalizeHubUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '').replace(/\/signal$/, '');
+}
+
+/** Full URL of a hub endpoint, or '' when no hub is set. */
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask'): string {
+  const base = normalizeHubUrl(settings.hubUrl);
+  return base ? base + path : '';
 }
 
 /**
@@ -213,13 +243,13 @@ export function planEvent(
   let placePatch: Partial<Place> | null = null;
   const notes: string[] = [];
   const task = place.task.trim();
-  const signalsOn = settings.webhookUrl.trim() !== '';
+  const signalsOn = settings.hubUrl.trim() !== '';
 
   if (kind === 'enter') {
     if (place.remindOnArrive && task) {
       if (coolingDown('remind')) notes.push('reminder suppressed (cooldown)');
       else {
-        reminder = { title: `You're at ${place.name}`, body: task };
+        reminder = { title: `You're at ${place.name}`, body: task, spoken: spokenReminder(place.name, task, new Date(now)) };
         mark('remind');
         notes.push('reminder shown');
         if (place.remindOnce) placePatch = { task: '' };
@@ -278,4 +308,103 @@ export function pruneOutbox(outbox: SignalPayload[], now: number): SignalPayload
   return outbox
     .filter((s) => now - Date.parse(s.timestamp) < OUTBOX_MAX_AGE_MS)
     .slice(-OUTBOX_MAX);
+}
+
+// ---------------------------------------------------------------------------
+// Smith's voice
+
+export function greeting(d: Date): string {
+  const h = d.getHours();
+  if (h >= 5 && h < 12) return 'Good morning.';
+  if (h >= 12 && h < 17) return 'Good afternoon.';
+  if (h >= 17 && h < 23) return 'Good evening.';
+  return 'Hello.';
+}
+
+function sentence(text: string): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (!t) return '';
+  const capped = t[0].toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(capped) ? capped : capped + '.';
+}
+
+/** e.g. "Good evening. You've arrived at Home. A reminder: take out the bins." */
+export function spokenReminder(placeName: string, task: string, when: Date): string {
+  const t = sentence(task);
+  const lower = t ? t[0].toLowerCase() + t.slice(1) : '';
+  return `${greeting(when)} You've arrived at ${placeName.trim()}. ${lower ? `A reminder: ${lower}` : ''}`.trim();
+}
+
+export const PITCH_RANGE = { min: 0.5, max: 2.0 } as const;
+export const RATE_RANGE = { min: 0.5, max: 1.5 } as const;
+
+export function clampVoice(value: number, range: { min: number; max: number }): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.round(Math.min(range.max, Math.max(range.min, value)) * 100) / 100;
+}
+
+export type VoiceTier = 'Premium' | 'Enhanced' | 'Standard';
+
+export interface VoiceOption {
+  identifier: string;
+  name: string;
+  language: string;
+  tier: VoiceTier;
+}
+
+/** iOS reports Premium voices as "Default" quality, so read the tier from the identifier too. */
+export function voiceTier(v: { identifier: string; quality?: string }): VoiceTier {
+  const id = v.identifier.toLowerCase();
+  if (id.includes('.premium.')) return 'Premium';
+  if (id.includes('.enhanced.') || v.quality === 'Enhanced') return 'Enhanced';
+  return 'Standard';
+}
+
+/** Novelty and legacy voices (Bells, Zarvox, Eloquence…) are not fit for Smith. */
+function isNovelty(identifier: string): boolean {
+  const id = identifier.toLowerCase();
+  return id.includes('speech.synthesis.voice') || id.includes('eloquence');
+}
+
+/**
+ * English voices worth offering, best first: US English, then higher quality, then name.
+ */
+export function rankVoices(
+  voices: { identifier: string; name: string; language: string; quality?: string }[],
+): VoiceOption[] {
+  const tierScore: Record<VoiceTier, number> = { Premium: 0, Enhanced: 1, Standard: 2 };
+  return voices
+    .filter((v) => v.language.toLowerCase().startsWith('en') && !isNovelty(v.identifier))
+    .map((v) => ({ identifier: v.identifier, name: v.name, language: v.language, tier: voiceTier(v) }))
+    .sort((a, b) => {
+      const us = Number(b.language === 'en-US') - Number(a.language === 'en-US');
+      if (us) return us;
+      const t = tierScore[a.tier] - tierScore[b.tier];
+      if (t) return t;
+      return a.name.localeCompare(b.name) || a.identifier.localeCompare(b.identifier);
+    });
+}
+
+export const VOICE_PREVIEW =
+  "Good evening. I'm Smith. You've arrived at Home. A reminder: the package is by the front door.";
+
+// ---------------------------------------------------------------------------
+// Talking with Smith
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/** After this long without talking, Smith starts a fresh conversation. */
+export const CONVERSATION_IDLE_MS = 10 * 60 * 1000;
+export const CONVERSATION_MAX_TURNS = 20;
+
+/** The part of the conversation to send with the next question. */
+export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
+  if (turns.length === 0) return [];
+  if (now - turns[turns.length - 1].at > CONVERSATION_IDLE_MS) return [];
+  return turns.slice(-CONVERSATION_MAX_TURNS);
 }

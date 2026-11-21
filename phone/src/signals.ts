@@ -1,11 +1,11 @@
-import { pruneOutbox, type Settings, type SignalPayload } from './core';
+import { hubEndpoint, pruneOutbox, type Settings, type SignalPayload } from './core';
 import { appendLog, loadOutbox, saveOutbox } from './storage';
 
 const TIMEOUT_MS = 10_000;
 
 /** POST one signal to the configured webhook. Resolves true on any 2xx. */
 export async function postSignal(signal: SignalPayload, settings: Settings): Promise<boolean> {
-  const url = settings.webhookUrl.trim();
+  const url = hubEndpoint(settings, '/signal');
   if (!url) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -46,7 +46,7 @@ export async function sendOrQueue(signal: SignalPayload, settings: Settings): Pr
 /** Retry everything in the outbox, oldest first. Returns how many were delivered. */
 export async function flushOutbox(settings: Settings): Promise<number> {
   const outbox = pruneOutbox(await loadOutbox(), Date.now());
-  if (outbox.length === 0 || !settings.webhookUrl.trim()) {
+  if (outbox.length === 0 || !hubEndpoint(settings, '/signal')) {
     await saveOutbox(outbox);
     return 0;
   }

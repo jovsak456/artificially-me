@@ -1,15 +1,19 @@
 {
   "name": "smith-hub",
   "version": "1.0.0",
-  "description": "Smith's always-on hub. Receives leaving/arrived signals from the Smith phone app.",
+  "description": "Smith's always-on hub: Smith's brain (Claude) and location signals. Runs on Node or Cloudflare Workers.",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "npx wrangler@4.166.0 deploy"
   },
   "engines": {
     "node": ">=20"
   },
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.12.0"
+  }
 }
