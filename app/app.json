@@ -39,6 +39,15 @@
     ],
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3fe1d0fa-3bc4-4c16-84f5-9ddba99d0adc"
+      }
+    },
+    "owner": "joshovsaks-team",
+    "updates": {
+      "url": "https://u.expo.dev/3fe1d0fa-3bc4-4c16-84f5-9ddba99d0adc"
     }
   }
 }
