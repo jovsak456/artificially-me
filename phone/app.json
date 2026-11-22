@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smith",
     "slug": "location-reminders",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -62,6 +62,12 @@
         {
           "calendarPermission": "Smith reads your upcoming events to answer questions about your schedule and adds events when you ask.",
           "remindersPermission": false
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Smith looks up the phone number of the person you ask it to text."
         }
       ]
     ],

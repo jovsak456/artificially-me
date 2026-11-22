@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { parseClock, type Reminder, type Settings } from './core';
+import { parseClock, type Reminder, type Settings, type TextPrompt } from './core';
 
 const CHANNEL_ID = 'arrival-reminders';
 
@@ -60,5 +60,18 @@ export async function scheduleBriefing(settings: Settings): Promise<void> {
       minute: time.minute,
       ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
     },
+  });
+}
+
+/** "Text Sam?" notification. Tapping it opens Messages with the text filled in (see App). */
+export async function showTextPrompt(text: TextPrompt, placeName: string, arrived: boolean): Promise<void> {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: `Text ${text.name}?`,
+      body: `${arrived ? 'You arrived at' : 'You left'} ${placeName}. Tap to send: "${text.message}"`,
+      data: { sms: { to: text.to, message: text.message } },
+      sound: true,
+    },
+    trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
   });
 }

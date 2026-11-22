@@ -47,6 +47,8 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 ### 5. More skills
 - [x] Morning briefing: daily notification, spoken summary (weather from Open-Meteo, reminders, plans in memory, yesterday's journal), cached per day
 - [x] Calendar: the iPhone's calendars (next 7 days) with each question and in the briefing; Smith adds events on request
+- [x] Texts on arrival/leaving: notification → Messages with the text ready (Apple requires the user to tap Send); set up by voice or in the place editor, recipient looked up in Contacts
+- [ ] Fully automatic texts (Shortcuts automation, or an SMS service from the hub, which costs money)
 - [ ] Email (needs an Outlook/Gmail connection; iPhone apps can't read mail)
 - [ ] Calendar: move or cancel events
 - [ ] Home automation (Home Assistant)

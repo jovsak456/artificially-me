@@ -8,7 +8,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { planEvent, presenceAt, regionsFor, type GeofenceKind, type Place } from './core';
-import { showReminder } from './notify';
+import { showReminder, showTextPrompt } from './notify';
 import { flushOutbox, sendOrQueue } from './signals';
 import { say } from './speech';
 import {
@@ -57,6 +57,10 @@ export async function handleGeofenceEvent(kind: GeofenceKind, placeId: string): 
         // The notification already went out; speech is a bonus.
       }
     }
+  }
+  if (plan.text) {
+    const placeName = places.find((p) => p.id === placeId)?.name ?? 'a place';
+    await showTextPrompt(plan.text, placeName, kind === 'enter');
   }
   await flushOutbox(settings);
   if (plan.signal) await sendOrQueue(plan.signal, settings);

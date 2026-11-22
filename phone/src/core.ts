@@ -27,6 +27,23 @@ export interface Place {
   signalOnArrive: boolean;
   /** Paused places are not monitored. */
   enabled: boolean;
+  /** Offer to text someone when arriving or leaving ('' = off). */
+  textWhen: TextWhen;
+  /** Phone number to text. */
+  textTo: string;
+  /** Who that is, for display ("Sam"). */
+  textToName: string;
+  /** The message to send. */
+  textMessage: string;
+}
+
+export type TextWhen = '' | 'arrive' | 'leave';
+
+/** A text to offer the user (they tap the notification, then Send in Messages). */
+export interface TextPrompt {
+  to: string;
+  name: string;
+  message: string;
 }
 
 export interface Settings {
@@ -86,6 +103,8 @@ export interface Reminder {
 export interface Plan {
   reminder: Reminder | null;
   signal: SignalPayload | null;
+  /** Offer to send a text (shown as a notification). */
+  text: TextPrompt | null;
   /** Patch to apply to the place (e.g. clearing a one-time task). */
   placePatch: Partial<Place> | null;
   /** New tracker state to persist. Always returned. */
@@ -129,6 +148,10 @@ export function newPlace(partial: Partial<Place> & Pick<Place, 'latitude' | 'lon
     signalOnLeave: partial.signalOnLeave ?? false,
     signalOnArrive: partial.signalOnArrive ?? false,
     enabled: partial.enabled ?? true,
+    textWhen: partial.textWhen ?? '',
+    textTo: partial.textTo ?? '',
+    textToName: partial.textToName ?? '',
+    textMessage: partial.textMessage ?? '',
     latitude: partial.latitude,
     longitude: partial.longitude,
   };
@@ -146,7 +169,12 @@ export function clampRadius(r: number): number {
 /** Does this place need the OS to watch it at all? */
 export function isMonitored(p: Place): boolean {
   const remind = p.remindOnArrive && p.task.trim().length > 0;
-  return p.enabled && (remind || p.signalOnLeave || p.signalOnArrive);
+  return p.enabled && (remind || p.signalOnLeave || p.signalOnArrive || hasText(p));
+}
+
+/** Is a text set up for this place (and complete)? */
+export function hasText(p: Pick<Place, 'textWhen' | 'textTo' | 'textMessage'>): boolean {
+  return Boolean(p.textWhen && p.textTo?.trim() && p.textMessage?.trim());
 }
 
 /** Geofence regions to register with the OS, capped at the platform limit. */
@@ -159,8 +187,8 @@ export function regionsFor(places: Place[]) {
       latitude: p.latitude,
       longitude: p.longitude,
       radius: p.radius,
-      notifyOnEnter: (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive,
-      notifyOnExit: p.signalOnLeave,
+      notifyOnEnter: (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive || (hasText(p) && p.textWhen === 'arrive'),
+      notifyOnExit: p.signalOnLeave || (hasText(p) && p.textWhen === 'leave'),
     }));
 }
 
@@ -227,6 +255,7 @@ export function planEvent(
   const none = (log: string, s: TrackerState = state): Plan => ({
     reminder: null,
     signal: null,
+    text: null,
     placePatch: null,
     state: s,
     log,
@@ -289,10 +318,21 @@ export function planEvent(
     }
   }
 
+  let text: TextPrompt | null = null;
+  if (hasText(place) && place.textWhen === (kind === 'enter' ? 'arrive' : 'leave')) {
+    if (coolingDown('text')) notes.push('text suppressed (cooldown)');
+    else {
+      text = { to: place.textTo.trim(), name: place.textToName.trim() || place.textTo.trim(), message: place.textMessage.trim() };
+      mark('text');
+      notes.push(`offered to text ${text.name}`);
+    }
+  }
+
   const verb = kind === 'enter' ? 'Arrived at' : 'Left';
   return {
     reminder,
     signal,
+    text,
     placePatch,
     state: next,
     log: `${verb} ${place.name}${notes.length ? ': ' + notes.join(', ') : ''}`,
@@ -432,7 +472,9 @@ export type SmithAction =
   | { type: 'clear_task'; placeId: string }
   | { type: 'add_place'; name: string; task: string; remindOnce: boolean }
   | { type: 'set_active'; placeId: string; active: boolean }
-  | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string };
+  | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string }
+  /** `recipient` is what Smith heard (a name or number); the phone resolves it to `number`/`name` from Contacts. */
+  | { type: 'set_text'; placeId: string; when: 'arrive' | 'leave' | 'off'; recipient: string; message: string; number?: string; name?: string };
 
 /** Keep only well-formed actions from the hub's reply. */
 export function parseActions(raw: unknown): SmithAction[] {
@@ -450,6 +492,9 @@ export function parseActions(raw: unknown): SmithAction[] {
       out.push({ type: 'add_place', name: str(x.name).slice(0, 100), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
     } else if (x.type === 'set_active' && str(x.placeId) && typeof x.active === 'boolean') {
       out.push({ type: 'set_active', placeId: str(x.placeId), active: x.active });
+    } else if (x.type === 'set_text' && str(x.placeId) && (x.when === 'arrive' || x.when === 'leave' || x.when === 'off')) {
+      if (x.when !== 'off' && (!str(x.recipient) || !str(x.message))) continue;
+      out.push({ type: 'set_text', placeId: str(x.placeId), when: x.when, recipient: str(x.recipient).slice(0, 100), message: str(x.message).slice(0, 500) });
     } else if (x.type === 'add_event' && str(x.title) && eventTimes({ start: str(x.start), durationMinutes: Number(x.durationMinutes), allDay: x.allDay === true })) {
       out.push({
         type: 'add_event',
@@ -496,6 +541,15 @@ export function applyActions(
       case 'add_event':
         // Calendar changes are applied by the calendar module, not to places.
         break;
+      case 'set_text':
+        if (a.when === 'off') {
+          update(a.placeId, { textWhen: '' });
+        } else if (!a.number) {
+          notes.push(`I couldn't find a phone number for ${a.recipient} in your contacts, so the text wasn't set up.`);
+        } else {
+          update(a.placeId, { textWhen: a.when, textTo: a.number, textToName: a.name || a.recipient, textMessage: a.message });
+        }
+        break;
       case 'add_place':
         if (!here) {
           notes.push(`I couldn't get your location, so ${a.name} wasn't saved.`);
@@ -519,7 +573,25 @@ export function applyActions(
 
 /** What the hub needs to know about the places to talk about them. */
 export function placesForSmith(places: Place[]) {
-  return places.map((p) => ({ id: p.id, name: p.name, task: p.task, remindOnce: p.remindOnce, enabled: p.enabled }));
+  return places.map((p) => ({
+    id: p.id,
+    name: p.name,
+    task: p.task,
+    remindOnce: p.remindOnce,
+    enabled: p.enabled,
+    ...(hasText(p) ? { text: { when: p.textWhen, to: p.textToName || p.textTo, message: p.textMessage } } : {}),
+  }));
+}
+
+/** Messages link with the text filled in: the user just taps Send. */
+export function smsUrl(to: string, message: string): string {
+  const number = to.replace(/[^\d+]/g, '');
+  return `sms:${number}&body=${encodeURIComponent(message)}`;
+}
+
+/** Does this look like a phone number rather than a name? */
+export function looksLikeNumber(s: string): boolean {
+  return /^\+?[\d\s().-]{7,}$/.test(s.trim());
 }
 
 // ---------------------------------------------------------------------------
