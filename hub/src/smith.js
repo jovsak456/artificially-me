@@ -1,5 +1,6 @@
 // Smith's personality and the call to Claude. Kept separate so the prompt is easy to tune.
 import Anthropic from '@anthropic-ai/sdk';
+import { day, describeCore, describeRecent } from './memory.js';
 
 export const MODEL = 'claude-sonnet-5-5';
 
@@ -24,6 +25,15 @@ Reminders:
 - A place has one task. To add something to an existing task, set the task to the old text plus the new item, e.g. "buy milk and eggs".
 - Use add_place_here only when the user wants to save where they are now ("here", "this place").
 - After using a tool, confirm in one short sentence what you did. If reminders are switched off in the app, mention that they need to turn tracking on.
+
+Memory:
+- You have a memory of the user in three parts. The core profile (below this prompt) is always with you: their name, the people close to them, diet, health needs, home and work, routines. Long-term notes hold everything else worth keeping. A journal holds short daily summaries of your conversations and where they went.
+- Use what you know naturally; don't recite it.
+- When a question might depend on something from the past ("that restaurant", "what did I say about…", "when did I last…"), use recall before answering. Recall searches notes and the journal by words, so search with the key words and try a different wording if nothing comes back.
+- Use remember when the user asks you to, or when they tell you something lasting that will clearly help later. Set core to true only for the essentials listed above; everything else is a long-term note. Don't store passing remarks, and never store passwords, card numbers or other secrets, even if asked; explain why instead.
+- Write each memory as a short, self-contained fact with any names and dates, e.g. "Is vegetarian." or "Sam's favourite restaurant is Lotus Thai on 5th Street (said 2026-11-22)."
+- When a memory becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
+- When you remember or forget something, say so briefly.
 
 You cannot yet look things up online or see their calendar or email; if asked, say that this is coming later.`;
 
@@ -68,7 +78,18 @@ export function parseAsk(body) {
     });
   }
   const trackingOn = body.trackingOn === true;
-  return { text, history, localTime, places, trackingOn };
+  // The phone can mark a question as private: it is answered but never written to the journal.
+  const isPrivate = body.private === true;
+  let timeZone = '';
+  if (typeof body.timeZone === 'string' && body.timeZone.length < 64) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: body.timeZone });
+      timeZone = body.timeZone;
+    } catch {
+      timeZone = '';
+    }
+  }
+  return { text, history, localTime, places, trackingOn, private: isPrivate, timeZone };
 }
 
 const MAX_PLACES = 50;
@@ -125,6 +146,27 @@ export const TOOLS = [
       task: { type: 'string', description: 'Task to remind them of on arrival, or an empty string for none.' },
       remind_once: { type: 'boolean', description: 'true to clear the task after reminding once.' },
     }),
+  },
+  {
+    name: 'remember',
+    description: 'Save one short fact about the user to memory, for future conversations.',
+    strict: true,
+    input_schema: strictObject({
+      text: { type: 'string', description: 'One short, self-contained fact with names and dates, e.g. "Is vegetarian."' },
+      core: { type: 'boolean', description: 'true only for core profile essentials (name, close people, diet, health, home/work, routines); false for everything else.' },
+    }),
+  },
+  {
+    name: 'forget',
+    description: 'Delete one memory (core profile item, note or journal entry) by its id.',
+    strict: true,
+    input_schema: strictObject({ memory_id: { type: 'string', description: 'id of the memory, e.g. "m12"' } }),
+  },
+  {
+    name: 'recall',
+    description: 'Search long-term notes and the journal by key words. Returns the best matches with their ids and dates.',
+    strict: true,
+    input_schema: strictObject({ query: { type: 'string', description: 'Key words to search for, e.g. "Sam restaurant".' } }),
   },
   {
     name: 'set_place_active',
@@ -185,9 +227,15 @@ export function toolToAction(name, input, places) {
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [] }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
-  const context = [localTime ? `It is now ${localTime} for the user.` : '', describePlaces(places, trackingOn)].filter(Boolean).join('\n');
+  const context = [
+    localTime ? `It is now ${localTime} for the user.` : '',
+    describeRecent(memories),
+    describePlaces(places, trackingOn),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   messages.push({ role: 'user', content: `<context>\n${context}\n</context>\n\n${text}` });
   return {
     model: MODEL,
@@ -198,7 +246,12 @@ export function buildRequest({ text, history, localTime, places = [], trackingOn
     // If a safety classifier declines, let the API retry on a suitable fallback model automatically.
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    system: SYSTEM_PROMPT,
+    // The prompt and the core profile change rarely, so they're cached (cheaper and faster on
+    // every question). Per-question details (time, places, recent journal) go in the message.
+    system: [
+      { type: 'text', text: SYSTEM_PROMPT },
+      { type: 'text', text: describeCore(memories), cache_control: { type: 'ephemeral' } },
+    ],
     messages: messagesOverride ?? messages,
   };
 }
@@ -210,10 +263,35 @@ export const MAX_ROUNDS = 4;
  * Ask Smith one question, letting it use the reminder tools.
  * Returns { reply, actions, model }. Throws SDK errors for the caller to describe.
  */
-export async function runAsk(anthropic, parsed) {
+/** Run Smith's memory tools against the hub's store. Returns { result } / { error }, or null for other tools. */
+export async function runMemoryTool(name, input, store) {
+  if (name === 'remember') {
+    const text = typeof input?.text === 'string' ? input.text.trim() : '';
+    if (!text) return { error: 'The memory is empty.' };
+    const kind = input.core === true ? 'core' : 'note';
+    const memory = await store.addMemory(kind, text);
+    if (memory.error) return { error: memory.error };
+    return { result: `Saved ${kind === 'core' ? 'to the core profile' : 'as a long-term note'} as ${memory.id}: ${memory.text}` };
+  }
+  if (name === 'forget') {
+    const memory = await store.deleteMemory(String(input?.memory_id ?? ''));
+    if (!memory) return { error: `There is no memory with id ${input?.memory_id}.` };
+    return { result: `Forgot ${memory.id}: ${memory.text}` };
+  }
+  if (name === 'recall') {
+    const query = typeof input?.query === 'string' ? input.query : '';
+    const found = await store.searchMemories(query, 8);
+    if (!found.length) return { result: `Nothing in memory matches "${query}".` };
+    return { result: found.map((m) => `[${m.id}] (${m.kind}, ${day(m.at)}) ${m.text}`).join('\n') };
+  }
+  return null;
+}
+
+export async function runAsk(anthropic, parsed, store) {
   const places = parsed.places.map((p) => ({ ...p })); // working copy the tools update
   const actions = [];
-  const first = buildRequest(parsed);
+  const memories = store ? await store.listMemories() : [];
+  const first = buildRequest({ ...parsed, memories });
   const messages = [...first.messages];
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -221,15 +299,20 @@ export async function runAsk(anthropic, parsed) {
     if (response.stop_reason !== 'tool_use') break;
     // Pass the assistant turn back unchanged (it may hold thinking blocks), then the results.
     messages.push({ role: 'assistant', content: response.content });
-    const results = response.content
-      .filter((b) => b.type === 'tool_use')
-      .map((b) => {
-        const out = toolToAction(b.name, b.input, places);
+    const results = [];
+    // In order, one at a time: memory tools write to the store.
+    for (const b of response.content.filter((x) => x.type === 'tool_use')) {
+      let out = store ? await runMemoryTool(b.name, b.input, store) : null;
+      if (!out) {
+        out = toolToAction(b.name, b.input, places);
         if (out.action) actions.push(out.action);
-        return out.error
+      }
+      results.push(
+        out.error
           ? { type: 'tool_result', tool_use_id: b.id, content: out.error, is_error: true }
-          : { type: 'tool_result', tool_use_id: b.id, content: out.result };
-      });
+          : { type: 'tool_result', tool_use_id: b.id, content: out.result },
+      );
+    }
     messages.push({ role: 'user', content: results });
   }
   let reply = replyFrom(response);

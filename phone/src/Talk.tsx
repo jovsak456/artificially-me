@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { activeHistory, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
 import { askSmith } from './ask';
@@ -27,6 +27,7 @@ export function Talk({
   const [phase, setPhase] = useState<Phase>('idle');
   const [heard, setHeard] = useState('');
   const [typed, setTyped] = useState('');
+  const [privateMode, setPrivateMode] = useState(false);
   const heardRef = useRef('');
   const turnsRef = useRef<ChatTurn[]>([]);
   const holdingRef = useRef(false);
@@ -50,7 +51,7 @@ export function Talk({
       turnsRef.current = withUser;
       setTurns(withUser);
 
-      const answer = await askSmith(question, before, settings, { places, trackingOn });
+      const answer = await askSmith(question, before, settings, { places, trackingOn, private: privateMode });
       let reply = answer.reply;
       if (answer.actions.length) {
         const notes = await onActions(answer.actions).catch(() => ["Something went wrong saving that change."]);
@@ -63,7 +64,7 @@ export function Talk({
       setPhase('idle');
       void say(reply, settings);
     },
-    [settings, places, trackingOn, onActions],
+    [settings, places, trackingOn, onActions, privateMode],
   );
 
   useSpeechRecognitionEvent('result', (e) => {
@@ -185,6 +186,12 @@ export function Talk({
           editable={phase === 'idle'}
         />
       </View>
+      <View style={styles.privateRow}>
+        <Text style={styles.muted}>
+          {privateMode ? "Private: this conversation won't go in Smith's journal" : 'Private conversation'}
+        </Text>
+        <Switch value={privateMode} onValueChange={setPrivateMode} />
+      </View>
       {turns.length ? (
         <Pressable
           onPress={() => {
@@ -215,4 +222,5 @@ const styles = StyleSheet.create({
   typeRow: { marginTop: 10 },
   input: { borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   link: { color: '#1570EF', fontSize: 14, marginTop: 10 },
+  privateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 8 },
 });

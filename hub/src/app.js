@@ -2,6 +2,7 @@
 // The same code runs under Node (server.js) and on Cloudflare Workers (src/worker.js).
 import { DASHBOARD } from './dashboard.js';
 import { describeError, parseAsk, runAsk } from './smith.js';
+import { runJournal } from './journal.js';
 
 const MAX_BODY = 64 * 1024;
 const EVENTS = new Set(['leaving', 'arrived']);
@@ -77,7 +78,10 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     const parsed = parseAsk(body);
     if (parsed.error) return json(400, { error: parsed.error });
     try {
-      const { reply, actions, model } = await runAsk(anthropic, parsed);
+      const { reply, actions, model } = await runAsk(anthropic, parsed, store);
+      // Kept briefly so the nightly journal can summarise the day; skipped when the user asks for privacy.
+      if (!parsed.private) await store.logExchange(parsed.text, reply).catch(() => {});
+      if (parsed.timeZone) await store.setTimeZone(parsed.timeZone).catch(() => {});
       return json(200, { reply, actions, model });
     } catch (e) {
       const d = describeError(e);
@@ -99,6 +103,27 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           return authorized(request) ? handleSignal(request) : json(401, { error: 'unauthorized' });
         case 'GET /signals':
           return authorized(request) ? json(200, await store.list()) : json(401, { error: 'unauthorized' });
+        case 'GET /memories':
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          return json(200, url.searchParams.get('q') ? await store.searchMemories(url.searchParams.get('q'), 50) : await store.listMemories());
+        case 'POST /journal/run': {
+          // Normally runs nightly on a schedule; this lets you run it by hand.
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          if (!anthropic) return json(503, { error: 'not_configured' });
+          try {
+            return json(200, await runJournal(anthropic, store));
+          } catch (e) {
+            const d = describeError(e);
+            return json(d.status, { error: d.error });
+          }
+        }
+        case 'POST /memories/delete': {
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          const { body, invalid } = await readJson(request);
+          if (invalid || typeof body?.id !== 'string') return json(400, { error: 'id is required' });
+          const removed = await store.deleteMemory(body.id);
+          return removed ? json(200, { ok: true, removed }) : json(404, { error: 'not found' });
+        }
         case 'POST /ask':
           return authorized(request) ? handleAsk(request) : json(401, { error: 'unauthorized' });
         default:
