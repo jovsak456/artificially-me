@@ -1,6 +1,7 @@
 // Smith's personality and the call to Claude. Kept separate so the prompt is easy to tune.
 import Anthropic from '@anthropic-ai/sdk';
 import { day, describeCore, describeRecent } from './memory.js';
+import { calendarToolToAction, describeCalendar, parseCalendar } from './calendar.js';
 
 export const MODEL = 'claude-sonnet-5-5';
 
@@ -35,7 +36,12 @@ Memory:
 - When a memory becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
 - When you remember or forget something, say so briefly.
 
-You cannot yet look things up online or see their calendar or email; if asked, say that this is coming later.`;
+Calendar:
+- Each question comes with the user's calendar for the next seven days, in their local time, from the calendars on their iPhone. Use it to answer questions about their schedule and free time.
+- Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
+- You can't change or delete existing events yet; if asked, say so.
+
+You cannot yet look things up online or see their email; if asked, say that this is coming later.`;
 
 const MAX_TEXT = 2000;
 const MAX_HISTORY = 20;
@@ -77,7 +83,9 @@ export function parseAsk(body) {
       timeZone = '';
     }
   }
-  return { text, history, localTime, places, trackingOn, private: isPrivate, timeZone };
+  const cal = parseCalendar(body.calendar);
+  if (cal.error) return cal;
+  return { text, history, localTime, places, trackingOn, private: isPrivate, timeZone, calendar: cal.calendar };
 }
 
 const MAX_PLACES = 50;
@@ -155,6 +163,18 @@ export const TOOLS = [
     }),
   },
   {
+    name: 'add_calendar_event',
+    description: "Add an event to the user's default iPhone calendar.",
+    strict: true,
+    input_schema: strictObject({
+      title: { type: 'string', description: 'Short event title, e.g. "Dentist".' },
+      start: { type: 'string', description: 'Local start as YYYY-MM-DDTHH:MM (24-hour), or YYYY-MM-DD for an all-day event.' },
+      duration_minutes: { type: 'integer', description: 'Length in minutes (ignored for all-day events); 60 if the user did not say.' },
+      all_day: { type: 'boolean', description: 'true for an all-day event.' },
+      location: { type: 'string', description: 'Where, or an empty string.' },
+    }),
+  },
+  {
     name: 'remember',
     description: 'Save one short fact about the user to memory, for future conversations.',
     strict: true,
@@ -228,17 +248,20 @@ export function toolToAction(name, input, places) {
       place.paused = !active;
       return { action: { type: 'set_active', placeId: place.id, active }, result: `"${place.name}" ${active ? 'resumed' : 'paused'}.` };
     }
+    case 'add_calendar_event':
+      return calendarToolToAction(input);
     default:
       return { error: `Unknown tool ${name}.` };
   }
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [] }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [], calendar, timeZone = '' }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
   const context = [
     localTime ? `It is now ${localTime} for the user.` : '',
     describeRecent(memories),
+    describeCalendar(calendar, timeZone),
     describePlaces(places, trackingOn),
   ]
     .filter(Boolean)

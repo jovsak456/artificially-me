@@ -52,6 +52,8 @@ export interface Settings {
   briefingTime: string;
   /** Read the briefing aloud the first time the app is opened after briefingTime. */
   briefingAutoPlay: boolean;
+  /** Share the iPhone calendar (next 7 days) with Smith, and let it add events. */
+  calendarEnabled: boolean;
 }
 
 export type Presence = 'inside' | 'outside';
@@ -112,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   briefingEnabled: true,
   briefingTime: '07:30',
   briefingAutoPlay: true,
+  calendarEnabled: true,
 };
 export const EMPTY_STATE: TrackerState = { presence: {}, lastFired: {} };
 
@@ -428,7 +431,8 @@ export type SmithAction =
   | { type: 'set_task'; placeId: string; task: string; remindOnce: boolean }
   | { type: 'clear_task'; placeId: string }
   | { type: 'add_place'; name: string; task: string; remindOnce: boolean }
-  | { type: 'set_active'; placeId: string; active: boolean };
+  | { type: 'set_active'; placeId: string; active: boolean }
+  | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string };
 
 /** Keep only well-formed actions from the hub's reply. */
 export function parseActions(raw: unknown): SmithAction[] {
@@ -446,6 +450,15 @@ export function parseActions(raw: unknown): SmithAction[] {
       out.push({ type: 'add_place', name: str(x.name).slice(0, 100), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
     } else if (x.type === 'set_active' && str(x.placeId) && typeof x.active === 'boolean') {
       out.push({ type: 'set_active', placeId: str(x.placeId), active: x.active });
+    } else if (x.type === 'add_event' && str(x.title) && eventTimes({ start: str(x.start), durationMinutes: Number(x.durationMinutes), allDay: x.allDay === true })) {
+      out.push({
+        type: 'add_event',
+        title: str(x.title).slice(0, 200),
+        start: str(x.start),
+        durationMinutes: Number(x.durationMinutes) || 0,
+        allDay: x.allDay === true,
+        location: str(x.location).slice(0, 200),
+      });
     }
   }
   return out;
@@ -479,6 +492,9 @@ export function applyActions(
         break;
       case 'set_active':
         update(a.placeId, { enabled: a.active });
+        break;
+      case 'add_event':
+        // Calendar changes are applied by the calendar module, not to places.
         break;
       case 'add_place':
         if (!here) {
@@ -558,4 +574,47 @@ export function speakUrl(settings: Pick<Settings, 'hubUrl' | 'cloudVoice'>, text
   const base = hubEndpoint(settings, '/speak');
   if (!base || !settings.cloudVoice || !text.trim()) return '';
   return `${base}?voice=${encodeURIComponent(settings.cloudVoice)}&text=${encodeURIComponent(text.trim().slice(0, 2000))}`;
+}
+
+// ---------------------------------------------------------------------------
+// Calendar
+
+/**
+ * Start and end of an event Smith wants to add. `start` is local time: "YYYY-MM-DDTHH:MM",
+ * or "YYYY-MM-DD" for all-day events. Returns null if it doesn't parse.
+ */
+export function eventTimes(a: { start: string; durationMinutes: number; allDay: boolean }): { startDate: Date; endDate: Date } | null {
+  const m = a.start.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  if (a.allDay) {
+    const startDate = new Date(y, mo, d);
+    return { startDate, endDate: new Date(y, mo, d + 1) };
+  }
+  if (m[4] === undefined) return null;
+  const startDate = new Date(y, mo, d, Number(m[4]), Number(m[5]));
+  const minutes = Number.isFinite(a.durationMinutes) && a.durationMinutes > 0 ? a.durationMinutes : 60;
+  if (Number.isNaN(startDate.getTime())) return null;
+  return { startDate, endDate: new Date(startDate.getTime() + minutes * 60_000) };
+}
+
+export interface CalendarEventForSmith {
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string;
+}
+
+/** Shape an iPhone event for the hub. All-day events use bare local dates, so time zones can't shift them. */
+export function eventForSmith(e: { title?: string; startDate: string | Date; endDate: string | Date; allDay?: boolean; location?: string | null }): CalendarEventForSmith {
+  const start = new Date(e.startDate);
+  const end = new Date(e.endDate);
+  return {
+    title: (e.title || 'Untitled event').slice(0, 200),
+    start: e.allDay ? localDate(start) : start.toISOString(),
+    end: e.allDay ? localDate(end) : end.toISOString(),
+    allDay: e.allDay === true,
+    location: (e.location ?? '').slice(0, 200),
+  };
 }

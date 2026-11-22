@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import { upcomingEvents } from './calendar';
 import { hubEndpoint, localDate, placesForSmith, type Place, type Settings } from './core';
 
 const TIMEOUT_MS = 45_000;
@@ -56,6 +57,8 @@ export async function fetchBriefing(
         places: placesForSmith(places),
         trackingOn,
         refresh,
+        calendar: await upcomingEvents(settings),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
     });
     const body = (await res.json().catch(() => null)) as { text?: string; reply?: string } | null;

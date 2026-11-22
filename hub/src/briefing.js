@@ -3,11 +3,12 @@
 // memory and the weather. Saved per day, so asking again the same day costs nothing.
 import { MODEL, describePlaces } from './smith.js';
 import { describeCore, day } from './memory.js';
+import { describeCalendar, eventsOn, parseCalendar } from './calendar.js';
 
 export const BRIEFING_PROMPT = `You are Smith, a calm, warm personal voice assistant, giving your user their morning briefing.
 Your words are read aloud, so write plain spoken sentences only: no lists, markdown, emoji or URLs. Spell out what should be said aloud ("seventy-two degrees").
 Keep it to about four to seven sentences, under a minute aloud. Start with a greeting that fits the time of day and uses their name if you know it.
-Cover, only where there's something worth saying: the weather and whether to take a jacket or umbrella; their reminders for today (places and tasks); plans or dates in memory that fall today or soon; a brief, useful callback to yesterday from the journal.
+Cover, only where there's something worth saying: the weather and whether to take a jacket or umbrella; today's calendar, mentioning the first event and anything unusual (don't read out a long list); their reminders for today (places and tasks); plans or dates in memory that fall today or soon; a brief, useful callback to yesterday from the journal.
 Don't invent anything that isn't in the information given. If there's little to say, keep it short and friendly. End with a short, natural sign-off.`;
 
 // WMO weather codes as plain words.
@@ -52,7 +53,7 @@ export function todayQuery(localDate) {
   return `${weekday} ${month} ${d.getUTCDate()} ${localDate} today tomorrow`;
 }
 
-export function buildBriefingRequest({ memories, plans, places, trackingOn, signals, localTime, weather }) {
+export function buildBriefingRequest({ memories, plans, places, trackingOn, signals, localTime, weather, todayEvents, timeZone = '' }) {
   const journal = memories.filter((m) => m.kind === 'journal').slice(-2);
   const parts = [
     `It is ${localTime || 'morning'} for the user.`,
@@ -60,6 +61,7 @@ export function buildBriefingRequest({ memories, plans, places, trackingOn, sign
     describeCore(memories).split('\n\nLong-term memory')[0],
     plans.length ? `Possibly relevant notes:\n${plans.map((m) => `- (${day(m.at)}) ${m.text}`).join('\n')}` : '',
     journal.length ? `Recent journal:\n${journal.map((m) => `- ${day(m.at)}: ${m.text}`).join('\n')}` : 'No journal entries yet.',
+    describeCalendar(todayEvents, timeZone, "Today's calendar"),
     describePlaces(places, trackingOn),
     signals.length
       ? `Latest movements:\n${signals.map((s) => `- ${s.timestamp}: ${s.event === 'leaving' ? 'left' : 'arrived at'} ${s.place?.name}`).join('\n')}`
@@ -93,7 +95,10 @@ export async function getBriefing(anthropic, store, input, fetchImpl = fetch) {
   ]);
   const signals = (await store.list()).slice(0, 5);
   const response = await anthropic.beta.messages.create(
-    buildBriefingRequest({ memories, plans, places: input.places, trackingOn: input.trackingOn, signals, localTime: input.localTime, weather }),
+    buildBriefingRequest({
+      memories, plans, places: input.places, trackingOn: input.trackingOn, signals, localTime: input.localTime, weather,
+      todayEvents: eventsOn(input.calendar, localDate, input.timeZone), timeZone: input.timeZone,
+    }),
   );
   const text =
     response.stop_reason === 'refusal'
@@ -109,6 +114,17 @@ export function parseBriefing(body, parsePlaces) {
   if (typeof body.localDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.localDate)) return { error: 'localDate must be YYYY-MM-DD' };
   const places = parsePlaces(body.places);
   if (places.error) return places;
+  const cal = parseCalendar(body.calendar);
+  if (cal.error) return cal;
+  let timeZone = '';
+  try {
+    if (typeof body.timeZone === 'string' && body.timeZone.length < 64) {
+      new Intl.DateTimeFormat('en-US', { timeZone: body.timeZone });
+      timeZone = body.timeZone;
+    }
+  } catch {
+    timeZone = '';
+  }
   const num = (v, max) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? v : undefined);
   return {
     localDate: body.localDate,
@@ -119,5 +135,7 @@ export function parseBriefing(body, parsePlaces) {
     places: places.places,
     trackingOn: body.trackingOn === true,
     refresh: body.refresh === true,
+    calendar: cal.calendar,
+    timeZone,
   };
 }
