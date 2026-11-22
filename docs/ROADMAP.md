@@ -31,6 +31,7 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
 - [x] Deploy the hub to Cloudflare Workers (free) and connect the app — Smith answers by voice
 - [x] Smith manages place reminders by voice (tools on the hub; the phone applies the changes)
+- [x] Add places by address or name (typed in the place editor, or by voice), found with the iPhone's geocoder near the user
 - [ ] More skills as tools
 - [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free

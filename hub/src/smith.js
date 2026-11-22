@@ -22,9 +22,10 @@ What you can do right now:
 - Manage the user's place reminders. The user saves places (home, the shop, the gym) in the Smith app; each place can have a task, and the app reminds them of it when they arrive. Each question comes with the user's current list of places. Use the tools to set, change or clear a place's task, to save where they are right now as a new place, or to pause and resume a place.
 
 Reminders:
-- Only change reminders when the user asks you to. Match the place they mean to the list by name, allowing for speech recognition errors. If no saved place fits, say so, and suggest they say "save this place as …" while standing there.
+- Only change reminders when the user asks you to. Match the place they mean to the list by name, allowing for speech recognition errors. If no saved place fits, offer to add it by address or name, or by saying "save this place as …" while standing there.
 - A place has one task. To add something to an existing task, set the task to the old text plus the new item, e.g. "buy milk and eggs".
 - Use add_place_here only when the user wants to save where they are now ("here", "this place").
+- Use add_place_at to save somewhere else by address or name ("add Target on Main Street as Shop"). Pass what they said as the search; the phone looks it up on the map near them and tells you if it can't find it.
 - After using a tool, confirm in one short sentence what you did. If reminders are switched off in the app, mention that they need to turn tracking on.
 
 Memory:
@@ -172,6 +173,17 @@ export const TOOLS = [
     }),
   },
   {
+    name: 'add_place_at',
+    description: 'Save a new place found by address or name (looked up on the map near the user), optionally with a task.',
+    strict: true,
+    input_schema: strictObject({
+      name: { type: 'string', description: 'Short name for the place, e.g. "Shop".' },
+      search: { type: 'string', description: 'Address or place name to look up, as the user said it, e.g. "Target on Main Street".' },
+      task: { type: 'string', description: 'Task to remind them of on arrival, or an empty string for none.' },
+      remind_once: { type: 'boolean', description: 'true to clear the task after reminding once.' },
+    }),
+  },
+  {
     name: 'set_place_text',
     description: 'Offer to text someone when the user arrives at or leaves a saved place (or turn that off).',
     strict: true,
@@ -259,6 +271,18 @@ export function toolToAction(name, input, places) {
       return {
         action: { type: 'add_place', name: placeName, task, remindOnce },
         result: `"${placeName}" will be saved at the user's current location${task ? ` with the task "${task}"` : ''}.`,
+      };
+    }
+    case 'add_place_at': {
+      const placeName = str(input?.name, 100);
+      const search = str(input?.search, 200);
+      if (!placeName || !search) return { error: 'The place needs a name and an address or place to search for.' };
+      const task = str(input.task, 500);
+      const remindOnce = input.remind_once === true;
+      places.push({ id: `new-${places.length + 1}`, name: placeName, task, remindOnce, paused: false });
+      return {
+        action: { type: 'add_place', name: placeName, task, remindOnce, query: search },
+        result: `The phone will look up "${search}" near the user and save it as "${placeName}"${task ? ` with the task "${task}"` : ''}. If it can't be found, the user will be told.`,
       };
     }
     case 'set_place_active': {

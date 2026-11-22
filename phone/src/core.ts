@@ -470,7 +470,8 @@ export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
 export type SmithAction =
   | { type: 'set_task'; placeId: string; task: string; remindOnce: boolean }
   | { type: 'clear_task'; placeId: string }
-  | { type: 'add_place'; name: string; task: string; remindOnce: boolean }
+  /** `query` (an address or place name) is looked up on the phone; without it the place is saved where the user is. */
+  | { type: 'add_place'; name: string; task: string; remindOnce: boolean; query?: string; latitude?: number; longitude?: number }
   | { type: 'set_active'; placeId: string; active: boolean }
   | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string }
   /** `recipient` is what Smith heard (a name or number); the phone resolves it to `number`/`name` from Contacts. */
@@ -489,7 +490,13 @@ export function parseActions(raw: unknown): SmithAction[] {
     } else if (x.type === 'clear_task' && str(x.placeId)) {
       out.push({ type: 'clear_task', placeId: str(x.placeId) });
     } else if (x.type === 'add_place' && str(x.name)) {
-      out.push({ type: 'add_place', name: str(x.name).slice(0, 100), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
+      out.push({
+        type: 'add_place',
+        name: str(x.name).slice(0, 100),
+        task: str(x.task).slice(0, 500),
+        remindOnce: x.remindOnce === true,
+        ...(str(x.query) ? { query: str(x.query).slice(0, 200) } : {}),
+      });
     } else if (x.type === 'set_active' && str(x.placeId) && typeof x.active === 'boolean') {
       out.push({ type: 'set_active', placeId: str(x.placeId), active: x.active });
     } else if (x.type === 'set_text' && str(x.placeId) && (x.when === 'arrive' || x.when === 'leave' || x.when === 'off')) {
@@ -550,22 +557,29 @@ export function applyActions(
           update(a.placeId, { textWhen: a.when, textTo: a.number, textToName: a.name || a.recipient, textMessage: a.message });
         }
         break;
-      case 'add_place':
-        if (!here) {
-          notes.push(`I couldn't get your location, so ${a.name} wasn't saved.`);
+      case 'add_place': {
+        const at =
+          typeof a.latitude === 'number' && typeof a.longitude === 'number'
+            ? { latitude: a.latitude, longitude: a.longitude }
+            : a.query
+              ? null
+              : here;
+        if (!at) {
+          notes.push(a.query ? `I couldn't find "${a.query}" on the map, so ${a.name} wasn't saved.` : `I couldn't get your location, so ${a.name} wasn't saved.`);
           break;
         }
         next.push(
           newPlace({
             name: a.name,
-            latitude: here.latitude,
-            longitude: here.longitude,
+            latitude: at.latitude,
+            longitude: at.longitude,
             task: a.task,
             remindOnArrive: true,
             remindOnce: a.remindOnce,
           }),
         );
         break;
+      }
     }
   }
   return { places: next, notes };
@@ -689,4 +703,31 @@ export function eventForSmith(e: { title?: string; startDate: string | Date; end
     allDay: e.allDay === true,
     location: (e.location ?? '').slice(0, 200),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Finding places by address or name
+
+/**
+ * Queries to try, most specific first. Place names like "Target on Main Street" are
+ * ambiguous worldwide, so first try them in the user's own city.
+ */
+export function searchQueries(query: string, city: string | null, region: string | null): string[] {
+  const q = query.trim();
+  if (!q) return [];
+  const out: string[] = [];
+  const local = [city, region].filter((x): x is string => Boolean(x && x.trim()));
+  if (local.length && !local.some((l) => q.toLowerCase().includes(l.toLowerCase()))) out.push(`${q}, ${local.join(', ')}`);
+  out.push(q);
+  return out;
+}
+
+/** The candidate closest to `here` (or the first one if we don't know where the user is). */
+export function pickNearest<T extends { latitude: number; longitude: number }>(
+  candidates: T[],
+  here: { latitude: number; longitude: number } | null,
+): T | null {
+  if (!candidates.length) return null;
+  if (!here) return candidates[0];
+  return candidates.reduce((best, c) => (distanceMeters(c, here) < distanceMeters(best, here) ? c : best));
 }
