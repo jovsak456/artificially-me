@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import type { Reminder } from './core';
+import { parseClock, type Reminder, type Settings } from './core';
 
 const CHANNEL_ID = 'arrival-reminders';
 
@@ -32,5 +32,33 @@ export async function showReminder(r: Reminder): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     content: { title: r.title, body: r.body, sound: true },
     trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
+  });
+}
+
+const BRIEFING_ID = 'smith-briefing';
+
+/** (Re)schedule the daily "your briefing is ready" notification to match the settings. */
+export async function scheduleBriefing(settings: Settings): Promise<void> {
+  try {
+    await Notifications.cancelScheduledNotificationAsync(BRIEFING_ID);
+  } catch {
+    // Nothing scheduled yet.
+  }
+  const time = parseClock(settings.briefingTime);
+  if (!settings.briefingEnabled || !time) return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: BRIEFING_ID,
+    content: {
+      title: 'Good morning',
+      body: 'Smith has your briefing ready. Tap to hear it.',
+      data: { briefing: true },
+      sound: true,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour: time.hour,
+      minute: time.minute,
+      ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
+    },
   });
 }

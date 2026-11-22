@@ -18,6 +18,7 @@ const KEYS = {
   log: 'lr.log',
   monitoring: 'lr.monitoring',
   chat: 'lr.chat',
+  briefingPlayed: 'lr.briefingPlayed',
 } as const;
 
 export interface LogEntry {
@@ -75,3 +76,7 @@ export const clearLog = () => write(KEYS.log, []);
 const CHAT_KEEP = 40;
 export const loadChat = () => read<ChatTurn[]>(KEYS.chat, []);
 export const saveChat = (turns: ChatTurn[]) => write(KEYS.chat, turns.slice(-CHAT_KEEP));
+
+/** Local date (YYYY-MM-DD) the briefing was last played. */
+export const loadBriefingPlayed = () => read<string>(KEYS.briefingPlayed, '');
+export const saveBriefingPlayed = (date: string) => write(KEYS.briefingPlayed, date);

@@ -1,7 +1,8 @@
 // The Smith hub as a plain web-standard handler: (Request) => Response.
 // The same code runs under Node (server.js) and on Cloudflare Workers (src/worker.js).
 import { DASHBOARD } from './dashboard.js';
-import { describeError, parseAsk, runAsk } from './smith.js';
+import { describeError, parseAsk, parsePlaces, runAsk } from './smith.js';
+import { getBriefing, parseBriefing } from './briefing.js';
 import { runJournal } from './journal.js';
 
 const MAX_BODY = 64 * 1024;
@@ -40,7 +41,7 @@ const json = (status, body) =>
  * @param {(signal:object)=>void} [opts.onSignal]
  * @param {(msg:string)=>void} [opts.log]
  */
-export function createApp({ store, token = '', requireToken = false, anthropic = null, onSignal, log = console.log }) {
+export function createApp({ store, token = '', requireToken = false, anthropic = null, onSignal, log = console.log, fetchImpl = (...a) => fetch(...a) }) {
   function authorized(request) {
     if (!token) return !requireToken;
     return safeEqual(request.headers.get('authorization') ?? '', `Bearer ${token}`);
@@ -106,6 +107,21 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
         case 'GET /memories':
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           return json(200, url.searchParams.get('q') ? await store.searchMemories(url.searchParams.get('q'), 50) : await store.listMemories());
+        case 'POST /briefing': {
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          if (!anthropic) return json(503, { error: 'not_configured', reply: "My brain isn't connected yet." });
+          const { body, invalid } = await readJson(request);
+          if (invalid) return json(400, { error: 'invalid JSON' });
+          const input = parseBriefing(body, parsePlaces);
+          if (input.error) return json(400, { error: input.error });
+          try {
+            return json(200, await getBriefing(anthropic, store, input, fetchImpl));
+          } catch (e) {
+            const d = describeError(e);
+            log(`briefing failed: ${d.error}: ${e?.message ?? e}`);
+            return json(d.status, { error: d.error, reply: d.reply });
+          }
+        }
         case 'POST /journal/run': {
           // Normally runs nightly on a schedule; this lets you run it by hand.
           if (!authorized(request)) return json(401, { error: 'unauthorized' });

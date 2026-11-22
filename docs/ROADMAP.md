@@ -45,9 +45,9 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [ ] Memory across skills (e.g. use what Smith knows when setting reminders)
 
 ### 5. More skills
+- [x] Morning briefing: daily notification, spoken summary (weather from Open-Meteo, reminders, plans in memory, yesterday's journal), cached per day
 - [ ] Calendar and email (e.g. Microsoft 365 / Google)
 - [ ] Home automation (Home Assistant)
-- [ ] Daily briefing
 
 ## Decisions so far
 

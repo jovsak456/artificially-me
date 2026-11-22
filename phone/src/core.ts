@@ -44,6 +44,12 @@ export interface Settings {
   voicePitch: number;
   /** 1.0 = normal speed. */
   voiceRate: number;
+  /** Morning briefing: a daily notification and a spoken summary. */
+  briefingEnabled: boolean;
+  /** "HH:MM", 24-hour, local time. */
+  briefingTime: string;
+  /** Read the briefing aloud the first time the app is opened after briefingTime. */
+  briefingAutoPlay: boolean;
 }
 
 export type Presence = 'inside' | 'outside';
@@ -100,6 +106,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Slightly lower and slower than default: calm and unhurried.
   voicePitch: 0.95,
   voiceRate: 0.9,
+  briefingEnabled: true,
+  briefingTime: '07:30',
+  briefingAutoPlay: true,
 };
 export const EMPTY_STATE: TrackerState = { presence: {}, lastFired: {} };
 
@@ -191,7 +200,7 @@ export function normalizeHubUrl(url: string): string {
 }
 
 /** Full URL of a hub endpoint, or '' when no hub is set. */
-export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask'): string {
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing'): string {
   const base = normalizeHubUrl(settings.hubUrl);
   return base ? base + path : '';
 }
@@ -492,4 +501,37 @@ export function applyActions(
 /** What the hub needs to know about the places to talk about them. */
 export function placesForSmith(places: Place[]) {
   return places.map((p) => ({ id: p.id, name: p.name, task: p.task, remindOnce: p.remindOnce, enabled: p.enabled }));
+}
+
+// ---------------------------------------------------------------------------
+// Morning briefing
+
+/** "7:30", "07:30" or "19:05" → { hour, minute }; null if not a valid time. */
+export function parseClock(text: string): { hour: number; minute: number } | null {
+  const m = text.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  return hour < 24 && minute < 60 ? { hour, minute } : null;
+}
+
+export function formatClock(c: { hour: number; minute: number }): string {
+  return `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
+}
+
+/** Local calendar date as YYYY-MM-DD. */
+export function localDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Should Smith read the briefing aloud now? Once per day, from the briefing time until noon.
+ */
+export function shouldAutoPlayBriefing(now: Date, settings: Settings, lastPlayed: string): boolean {
+  if (!settings.briefingEnabled || !settings.briefingAutoPlay) return false;
+  if (lastPlayed === localDate(now)) return false;
+  const t = parseClock(settings.briefingTime);
+  if (!t) return false;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes >= t.hour * 60 + t.minute && now.getHours() < 12;
 }

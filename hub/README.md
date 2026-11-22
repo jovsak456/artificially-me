@@ -23,6 +23,7 @@ The only running cost is Claude usage, billed per question by Anthropic.
 | `GET` | `/signals` | token | Recent signals as JSON |
 | `GET` | `/memories` | token | Everything Smith remembers; `?q=words` searches notes and journal |
 | `POST` | `/memories/delete` | token | `{ "id": "m12" }` |
+| `POST` | `/briefing` | token | `{ localDate, localTime, latitude?, longitude?, units, places, trackingOn, refresh? }` → today's spoken briefing (cached per day) |
 | `POST` | `/journal/run` | token | Write the journal now (normally nightly at 09:00 UTC) |
 | `GET` | `/` | — | Dashboard (asks for the token, then shows signals live) |
 | `GET` | `/health` | — | `{ ok, brain, locked }` |
