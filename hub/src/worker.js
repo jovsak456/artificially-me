@@ -19,6 +19,21 @@ export default {
   },
 
   async fetch(request, env) {
+    // TEMPORARY: explore text-to-speech models with a fixed sentence. Removed after choosing a voice.
+    const u = new URL(request.url);
+    if (u.pathname === '/voice-test') {
+      const model = u.searchParams.get('model') ?? '';
+      if (!/^@cf\/deepgram\/aura[\w-]*$|^@cf\/myshell-ai\/melotts$/.test(model)) return new Response('bad model', { status: 400 });
+      const input = { text: "Good evening. I'm Smith. You've arrived at home. A reminder: the package is by the front door." };
+      const speaker = u.searchParams.get('speaker');
+      if (speaker) input.speaker = speaker.slice(0, 40);
+      try {
+        const out = await env.AI.run(model, input, { returnRawResponse: true });
+        return new Response(out.body, { headers: { 'Content-Type': out.headers.get('content-type') ?? 'application/octet-stream' } });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: String(e?.message ?? e) }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      }
+    }
     const apiKey = secret(env, 'ANTHROPIC_API_KEY', 'Anthropic-API-Key');
     const app = createApp({
       store: kvStore(env.SMITH_KV),

@@ -15,3 +15,7 @@ id = "68fbe587208c462791021ea438f3fed2"
 # Nightly journal at 09:00 UTC (early morning in the Americas).
 [triggers]
 crons = ["0 9 * * *"]
+
+# Workers AI (text-to-speech for Smith's voice)
+[ai]
+binding = "AI"
