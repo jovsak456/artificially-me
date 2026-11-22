@@ -46,6 +46,7 @@ import {
 } from './src/geofence';
 import { ensureNotificationPermission, scheduleBriefing } from './src/notify';
 import { Briefing } from './src/Briefing';
+import { applyCalendarActions } from './src/calendar';
 import { flushOutbox, postSignal } from './src/signals';
 import { listVoices, say, stopSpeaking } from './src/speech';
 import { Talk } from './src/Talk';
@@ -155,7 +156,11 @@ function Main() {
         here = null;
       }
     }
-    const { places: next, notes } = applyActions(await loadPlaces(), actions, here);
+    const calendarNotes = await applyCalendarActions(settings, actions);
+    const placeActions = actions.filter((a) => a.type !== 'add_event');
+    if (!placeActions.length) return calendarNotes;
+    const { places: next, notes } = applyActions(await loadPlaces(), placeActions, here);
+    notes.push(...calendarNotes);
     await persistPlaces(next);
     await appendLog(`Smith updated your places (${actions.length} change${actions.length === 1 ? '' : 's'})`);
     await reload();
@@ -591,6 +596,17 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
       <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 12 }]} onPress={() => preview()}>
         <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
       </Pressable>
+
+      <Text style={[styles.h2, { marginTop: 24 }]}>Calendar</Text>
+      <Toggle
+        label="Let Smith see my calendar and add events"
+        value={s.calendarEnabled}
+        onChange={(v) => set({ calendarEnabled: v })}
+      />
+      <Text style={styles.muted}>
+        Smith reads the next 7 days from the calendars on this iPhone (iCloud, Google, Outlook…) with each question and in the
+        morning briefing. Events are sent to your hub and Claude to answer, and aren't stored.
+      </Text>
 
       <Text style={[styles.h2, { marginTop: 24 }]}>Morning briefing</Text>
       <Toggle label="Daily briefing" value={s.briefingEnabled} onChange={(v) => set({ briefingEnabled: v })} />

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smith",
     "slug": "location-reminders",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -55,6 +55,13 @@
         {
           "microphonePermission": "Smith listens while you hold the Talk button so you can ask it questions.",
           "enableBackgroundPlayback": true
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Smith reads your upcoming events to answer questions about your schedule and adds events when you ask.",
+          "remindersPermission": false
         }
       ]
     ],

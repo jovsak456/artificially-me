@@ -7,6 +7,7 @@ import { memoryStore, kvStore } from './src/stores.js';
 import { search, terms, MAX_CORE } from './src/memory.js';
 import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
 import { fetchWeather, todayQuery } from './src/briefing.js';
+import { describeCalendar, eventsOn, calendarToolToAction } from './src/calendar.js';
 import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
@@ -121,8 +122,8 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal(p.thinking, undefined);
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'remember', 'forget', 'recall', 'set_place_active']);
+  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Smith app\)\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
+  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
   // Prompt + core profile are cached; nothing per-question in the system blocks.
   assert.equal(p.system.length, 2);
   assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
@@ -436,4 +437,61 @@ test('speak returns audio in the chosen voice, checks input, and reports failure
   assert.equal((await app.handle(req('GET', '/speak?text=', { token: 't' }))).status, 400);
   assert.equal((await app.handle(req('GET', '/speak?text=hi'))).status, 401);
   assert.equal((await createApp({ store: memoryStore(), log: () => {} }).handle(req('GET', '/speak?text=hi'))).status, 503);
+});
+
+// --- calendar ---------------------------------------------------------------
+
+const calendar = [
+  { title: 'Dentist', start: '2026-11-24T16:00:00.000Z', end: '2026-11-24T17:00:00.000Z', allDay: false, location: 'Main St Clinic' },
+  { title: "Sam's birthday", start: '2026-11-26', end: '2026-11-27', allDay: true, location: '' },
+];
+
+test('calendar is described in local time and passed with each question', async () => {
+  assert.equal(
+    describeCalendar(calendar, 'America/Chicago'),
+    "Calendar, next 7 days:\n- Tue, Nov 24, 10:00 AM–11:00 AM: Dentist (Main St Clinic)\n- Thu, Nov 26, all day: Sam's birthday",
+  );
+  assert.equal(describeCalendar([], 'UTC'), 'Calendar, next 7 days: nothing scheduled.');
+  const claude = fakeClaude((params) => {
+    assert.match(params.messages.at(-1).content, /Tue, Nov 24, 10:00 AM–11:00 AM: Dentist/);
+    return textReply('Your dentist is Tuesday at ten.');
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await app.handle(req('POST', '/ask', { body: { text: 'when is the dentist?', calendar, timeZone: 'America/Chicago' } }));
+  assert.equal(r.status, 200);
+  assert.equal((await app.handle(req('POST', '/ask', { body: { text: 'x', calendar: [{ title: 'no times' }] } }))).status, 400);
+});
+
+test('add_calendar_event becomes an action for the phone', async () => {
+  assert.deepEqual(calendarToolToAction({ title: 'Dentist', start: '2026-11-28T10:00', duration_minutes: 30, all_day: false, location: '' }).action,
+    { type: 'add_event', title: 'Dentist', start: '2026-11-28T10:00', durationMinutes: 30, allDay: false, location: '' });
+  assert.deepEqual(calendarToolToAction({ title: 'Trip', start: '2026-12-01', duration_minutes: 0, all_day: true, location: 'Denver' }).action,
+    { type: 'add_event', title: 'Trip', start: '2026-12-01', durationMinutes: 0, allDay: true, location: 'Denver' });
+  assert.ok(calendarToolToAction({ title: 'X', start: 'next Friday', duration_minutes: 60, all_day: false, location: '' }).error);
+  assert.ok(calendarToolToAction({ title: '', start: '2026-11-28T10:00', duration_minutes: 60, all_day: false, location: '' }).error);
+  assert.ok(calendarToolToAction({ title: 'X', start: '2026-11-28T10:00', duration_minutes: 2, all_day: false, location: '' }).error);
+
+  const claude = fakeClaude((params) => {
+    if (typeof params.messages.at(-1).content === 'string') {
+      return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('c1', 'add_calendar_event', { title: 'Dentist', start: '2026-11-28T10:00', duration_minutes: 60, all_day: false, location: '' })] };
+    }
+    return textReply("Added the dentist on Friday at ten.");
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'put dentist on friday at 10' } }))).json();
+  assert.deepEqual(r.actions, [{ type: 'add_event', title: 'Dentist', start: '2026-11-28T10:00', durationMinutes: 60, allDay: false, location: '' }]);
+});
+
+test('briefing includes only today\'s events', async () => {
+  assert.deepEqual(eventsOn(calendar, '2026-11-24', 'America/Chicago').map((e) => e.title), ['Dentist']);
+  assert.deepEqual(eventsOn(calendar, '2026-11-26', 'America/Chicago').map((e) => e.title), ["Sam's birthday"]);
+  const claude = fakeClaude((params) => {
+    const c = params.messages[0].content;
+    assert.match(c, /Today's calendar:\n- Tue, Nov 24, 10:00 AM–11:00 AM: Dentist/);
+    assert.doesNotMatch(c, /birthday/);
+    return textReply('Good morning.');
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {}, fetchImpl: async () => ({ ok: false }) });
+  const r = await app.handle(req('POST', '/briefing', { body: { localDate: '2026-11-24', calendar, timeZone: 'America/Chicago' } }));
+  assert.equal(r.status, 200);
 });

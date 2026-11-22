@@ -1,3 +1,4 @@
+import { upcomingEvents } from './calendar';
 import { activeHistory, hubEndpoint, parseActions, placesForSmith, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
 
 const TIMEOUT_MS = 45_000;
@@ -62,6 +63,7 @@ export async function askSmith(
         places: placesForSmith(context.places),
         trackingOn: context.trackingOn,
         private: context.private === true,
+        calendar: await upcomingEvents(settings),
         timeZone: timeZone(),
       }),
     });

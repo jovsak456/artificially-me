@@ -274,3 +274,27 @@ test('cloud voice URL', () => {
   assert.equal(speakUrl({ hubUrl: '', cloudVoice: 'neptune' }, 'hi'), '');
   assert.equal(speakUrl({ hubUrl: 'https://h', cloudVoice: 'neptune' }, 'x'.repeat(3000)).length, 'https://h/speak?voice=neptune&text='.length + 2000);
 });
+
+import { eventTimes, eventForSmith } from '../src/core.ts';
+
+test('calendar: event times from Smith are local, all-day events span the day', () => {
+  const t = eventTimes({ start: '2026-11-28T10:00', durationMinutes: 30, allDay: false })!;
+  assert.deepEqual([t.startDate.getHours(), t.startDate.getMinutes(), t.startDate.getDate()], [10, 0, 28]);
+  assert.equal(t.endDate.getTime() - t.startDate.getTime(), 30 * 60_000);
+  assert.equal(eventTimes({ start: '2026-11-28T10:00', durationMinutes: 0, allDay: false })!.endDate.getHours(), 11);
+  const d = eventTimes({ start: '2026-12-01', durationMinutes: 0, allDay: true })!;
+  assert.deepEqual([d.startDate.getDate(), d.endDate.getDate(), d.startDate.getHours()], [1, 2, 0]);
+  assert.equal(eventTimes({ start: '2026-12-01', durationMinutes: 60, allDay: false }), null);
+  assert.equal(eventTimes({ start: 'friday', durationMinutes: 60, allDay: true }), null);
+});
+
+test('calendar: events are shaped for Smith, actions are validated', () => {
+  const allDay = eventForSmith({ title: 'Trip', startDate: new Date(2026, 11, 1), endDate: new Date(2026, 11, 2), allDay: true, location: null });
+  assert.deepEqual([allDay.start, allDay.end, allDay.location], ['2026-12-01', '2026-12-02', '']);
+  const timed = eventForSmith({ startDate: '2026-11-24T16:00:00.000Z', endDate: '2026-11-24T17:00:00.000Z' });
+  assert.deepEqual([timed.title, timed.start, timed.allDay], ['Untitled event', '2026-11-24T16:00:00.000Z', false]);
+  assert.deepEqual(parseActions([
+    { type: 'add_event', title: 'Dentist', start: '2026-11-28T10:00', durationMinutes: 60, allDay: false, location: '' },
+    { type: 'add_event', title: 'Bad', start: 'tomorrow', durationMinutes: 60, allDay: false },
+  ]).map((a) => a.type), ['add_event']);
+});
