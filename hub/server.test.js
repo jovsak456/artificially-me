@@ -166,7 +166,7 @@ test('Node server serves the app end to end', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/health`)).json();
-    assert.deepEqual(health, { ok: true, brain: true, locked: true });
+    assert.deepEqual(health, { ok: true, brain: true, voice: false, locked: true });
     const post = await fetch(`${base}/signal`, { method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: JSON.stringify(signal()) });
     assert.equal(post.status, 200);
     const ask = await fetch(`${base}/ask`, { method: 'POST', headers: { Authorization: 'Bearer tok' }, body: JSON.stringify({ text: 'Hi' }) });
@@ -412,4 +412,28 @@ test('briefing works without weather, checks input, and needs the token', async 
 
 test('todayQuery names the day several ways', () => {
   assert.equal(todayQuery('2026-11-22'), 'Sunday November 22 2026-11-22 today tomorrow');
+});
+
+// --- voice ------------------------------------------------------------------
+
+test('speak returns audio in the chosen voice, checks input, and reports failures', async () => {
+  const calls = [];
+  const tts = async (text, voice) => {
+    calls.push([text, voice]);
+    if (voice === 'zeus') throw new Error('daily allowance used up');
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } });
+  };
+  const app = createApp({ store: memoryStore(), token: 't', tts, log: () => {} });
+  const ok = await app.handle(req('GET', '/speak?text=' + encodeURIComponent('Good evening.'), { token: 't' }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [1, 2, 3]);
+  assert.deepEqual(calls[0], ['Good evening.', 'neptune']);
+  assert.equal((await app.handle(req('GET', '/speak?text=hi&voice=odysseus', { token: 't' }))).status, 200);
+  assert.equal(calls[1][1], 'odysseus');
+  assert.equal((await app.handle(req('GET', '/speak?text=hi&voice=zeus', { token: 't' }))).status, 503);
+  assert.equal((await app.handle(req('GET', '/speak?text=hi&voice=hal9000', { token: 't' }))).status, 400);
+  assert.equal((await app.handle(req('GET', '/speak?text=', { token: 't' }))).status, 400);
+  assert.equal((await app.handle(req('GET', '/speak?text=hi'))).status, 401);
+  assert.equal((await createApp({ store: memoryStore(), log: () => {} }).handle(req('GET', '/speak?text=hi'))).status, 503);
 });

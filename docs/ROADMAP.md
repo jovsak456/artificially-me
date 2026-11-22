@@ -22,7 +22,7 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 - [x] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
 - [x] Voice picker with pitch/speed and preview in Settings
 - [ ] Pick and tune Smith's voice on the phone: calm, warm, measured, American
-- [ ] Later: an original designed voice from a voice-design service (e.g. ElevenLabs Voice Design), used by the hub
+- [x] Cloud voice: Deepgram Aura 2 on Cloudflare Workers AI via the hub (`GET /speak`), default Neptune, chosen in Settings; iPhone voice as offline fallback
 
 Voice rule: Smith's voice is **original**. No cloning or imitating a real person's or a character actor's voice.
 

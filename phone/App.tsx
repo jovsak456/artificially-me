@@ -30,6 +30,7 @@ import {
   RATE_RANGE,
   clampVoice,
   parseClock,
+  CLOUD_VOICES,
   applyActions,
   type Place,
   type Settings,
@@ -514,12 +515,41 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
         value={s.speakReminders}
         onChange={(v) => set({ speakReminders: v })}
       />
-      <Text style={[styles.muted, { marginTop: 8 }]}>
-        For the most natural voices, download an Enhanced or Premium English (US) voice in iPhone Settings → Accessibility →
-        Read &amp; Speak → Voices, then come back here.
+      <Text style={[styles.label, { marginTop: 14 }]}>Voice</Text>
+      <View style={styles.card}>
+        {CLOUD_VOICES.map((v) => (
+          <VoiceRow
+            key={v.id}
+            label={v.label.split(':')[0]}
+            detail={v.label.split(':')[1]?.trim() ?? ''}
+            selected={s.cloudVoice === v.id}
+            onPress={() => {
+              set({ cloudVoice: v.id });
+              void preview({ cloudVoice: v.id });
+            }}
+          />
+        ))}
+        <VoiceRow
+          label="iPhone voice"
+          detail="Works offline; choose one below"
+          selected={s.cloudVoice === ''}
+          onPress={() => {
+            set({ cloudVoice: '' });
+            void preview({ cloudVoice: '' });
+          }}
+        />
+      </View>
+      <Text style={styles.muted}>
+        The named voices come from your hub (Cloudflare). When the hub can't be reached, Smith uses the iPhone voice.
       </Text>
 
-      <Text style={[styles.label, { marginTop: 14 }]}>Voice</Text>
+      {s.cloudVoice === '' ? (
+      <>
+      <Text style={[styles.label, { marginTop: 14 }]}>iPhone voice</Text>
+      <Text style={styles.muted}>
+        For the most natural iPhone voices, download an Enhanced or Premium English (US) voice in iPhone Settings → Accessibility →
+        Read &amp; Speak → Voices, then come back here.
+      </Text>
       {voices === null ? (
         <ActivityIndicator />
       ) : (
@@ -555,6 +585,8 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
 
       <Stepper label="Pitch" value={s.voicePitch} onMinus={() => step('voicePitch', -0.05)} onPlus={() => step('voicePitch', 0.05)} />
       <Stepper label="Speed" value={s.voiceRate} onMinus={() => step('voiceRate', -0.05)} onPlus={() => step('voiceRate', 0.05)} />
+      </>
+      ) : null}
 
       <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 12 }]} onPress={() => preview()}>
         <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
