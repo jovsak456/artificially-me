@@ -24,7 +24,7 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - iOS signing credentials (distribution cert + ad hoc profile for the user's iPhone) are stored on Expo; plain `eas build --platform ios --profile preview --non-interactive` works. The ASC API key file was deleted after setup; adding a new device needs a fresh key from the user (`EXPO_ASC_*` env vars) and `--refresh-ad-hoc-provisioning-profile`.
 
 ## Cloudflare (hub deployment)
-- Live at https://smith-hub.smith-hub.workers.dev (allowed in this environment's network). `GET /health` shows `{ok, brain, locked}`.
+- Live at https://smith-hub.smith-hub.workers.dev (allowed in this environment's network). `GET /health` shows `{ok, brain, voice, locked}`.
 - Deploy: `cd hub && CLOUDFLARE_API_TOKEN=proxy-injected WRANGLER_SEND_METRICS=false npx wrangler@4.166.0 deploy` (token injected by the proxy for api.cloudflare.com; account and KV ids are in `wrangler.toml`).
 - Workers AI is used through the `AI` binding (no token permission needed): Smith's voice is `@cf/deepgram/aura-2-en` (`src/voices.js`). The account can't use `@cf/deepgram/aura-2`.
 - Nightly cron (09:00 UTC) runs the journal (`src/journal.js`). The Cloudflare token has Workers + KV permissions only (no D1).
