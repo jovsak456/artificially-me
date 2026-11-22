@@ -36,6 +36,10 @@ Memory:
 - When a memory becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
 - When you remember or forget something, say so briefly.
 
+Texts:
+- A place can offer to text someone on arriving or leaving: the user gets a notification, taps it, and Messages opens with the text ready to send. Apple doesn't let apps send texts by themselves, so say "I'll have it ready to send" rather than promising it goes automatically.
+- Use set_place_text when the user asks for this ("when I get to the office, text Sam I'm here"). Give the person as they said it (a name from their contacts, or a number); the phone looks the number up. Write the message in the user's voice, short and natural. Use when "off" to stop it.
+
 Calendar:
 - Each question comes with the user's calendar for the next seven days, in their local time, from the calendars on their iPhone. Use it to answer questions about their schedule and free time.
 - Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
@@ -104,6 +108,10 @@ export function parsePlaces(raw = []) {
       task: typeof p.task === 'string' ? p.task.slice(0, 500) : '',
       remindOnce: p.remindOnce === true,
       paused: p.enabled === false,
+      text:
+        p.text && (p.text.when === 'arrive' || p.text.when === 'leave') && typeof p.text.to === 'string' && typeof p.text.message === 'string'
+          ? { when: p.text.when, to: p.text.to.slice(0, 100), message: p.text.message.slice(0, 500) }
+          : null,
     });
   }
   return { places };
@@ -113,6 +121,7 @@ export function parsePlaces(raw = []) {
 export function describePlaces(places, trackingOn) {
   const lines = places.map((p) => {
     const bits = [`id ${p.id}`, `"${p.name}"`, p.task ? `task: "${p.task}"${p.remindOnce ? ' (remind once)' : ''}` : 'no task'];
+    if (p.text) bits.push(`texts ${p.text.to} "${p.text.message}" when ${p.text.when === 'arrive' ? 'arriving' : 'leaving'}`);
     if (p.paused) bits.push('paused');
     return '- ' + bits.join(', ');
   });
@@ -160,6 +169,17 @@ export const TOOLS = [
       name: { type: 'string', description: 'Short name for the place, e.g. "Gym".' },
       task: { type: 'string', description: 'Task to remind them of on arrival, or an empty string for none.' },
       remind_once: { type: 'boolean', description: 'true to clear the task after reminding once.' },
+    }),
+  },
+  {
+    name: 'set_place_text',
+    description: 'Offer to text someone when the user arrives at or leaves a saved place (or turn that off).',
+    strict: true,
+    input_schema: strictObject({
+      place_id: { type: 'string', description: 'id of the saved place' },
+      when: { type: 'string', enum: ['arrive', 'leave', 'off'], description: 'When to offer the text, or "off" to stop.' },
+      recipient: { type: 'string', description: 'Who to text: a name from their contacts or a phone number (empty when off).' },
+      message: { type: 'string', description: 'The text, in the user\'s voice, e.g. "I\'m here" (empty when off).' },
     }),
   },
   {
@@ -250,6 +270,24 @@ export function toolToAction(name, input, places) {
     }
     case 'add_calendar_event':
       return calendarToolToAction(input);
+    case 'set_place_text': {
+      const place = find(input?.place_id);
+      if (!place) return { error: `No saved place has id ${input?.place_id}.` };
+      const when = input.when;
+      if (when === 'off') {
+        place.text = null;
+        return { action: { type: 'set_text', placeId: place.id, when: 'off', recipient: '', message: '' }, result: `Text for "${place.name}" turned off.` };
+      }
+      if (when !== 'arrive' && when !== 'leave') return { error: 'when must be arrive, leave or off.' };
+      const recipient = str(input.recipient, 100);
+      const message = str(input.message, 500);
+      if (!recipient || !message) return { error: 'Say who to text and what the message is.' };
+      place.text = { when, to: recipient, message };
+      return {
+        action: { type: 'set_text', placeId: place.id, when, recipient, message },
+        result: `On ${when === 'arrive' ? 'arriving at' : 'leaving'} "${place.name}", the user will be offered a text to ${recipient}: "${message}". The phone looks ${recipient} up in Contacts.`,
+      };
+    }
     default:
       return { error: `Unknown tool ${name}.` };
   }

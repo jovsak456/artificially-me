@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -31,6 +31,9 @@ import {
   clampVoice,
   parseClock,
   CLOUD_VOICES,
+  smsUrl,
+  looksLikeNumber,
+  type TextWhen,
   applyActions,
   type Place,
   type Settings,
@@ -47,6 +50,9 @@ import {
 import { ensureNotificationPermission, scheduleBriefing } from './src/notify';
 import { Briefing } from './src/Briefing';
 import { applyCalendarActions } from './src/calendar';
+import { resolveRecipient } from './src/contacts';
+import * as Notifications from 'expo-notifications';
+import { Linking } from 'react-native';
 import { flushOutbox, postSignal } from './src/signals';
 import { listVoices, say, stopSpeaking } from './src/speech';
 import { Talk } from './src/Talk';
@@ -85,6 +91,19 @@ function Main() {
   const [monitoring, setMonitoring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+
+  // A tapped "Text Sam?" notification opens Messages with the text filled in. The hook also
+  // catches the tap that launched the app from closed; the ref stops it being handled twice.
+  const lastResponse = Notifications.useLastNotificationResponse();
+  const handledResponse = useRef('');
+  useEffect(() => {
+    if (!lastResponse) return;
+    const id = lastResponse.notification.request.identifier + lastResponse.notification.date;
+    if (handledResponse.current === id) return;
+    handledResponse.current = id;
+    const sms = lastResponse.notification.request.content.data?.sms as { to?: string; message?: string } | undefined;
+    if (sms?.to && sms.message) void Linking.openURL(smsUrl(sms.to, sms.message));
+  }, [lastResponse]);
   // While the Talk button is held, the page must not scroll (scrolling steals the touch).
   const [holdingTalk, setHoldingTalk] = useState(false);
 
@@ -157,7 +176,15 @@ function Main() {
       }
     }
     const calendarNotes = await applyCalendarActions(settings, actions);
-    const placeActions = actions.filter((a) => a.type !== 'add_event');
+    // Texts: look the person up in Contacts to get their number.
+    const resolved: SmithAction[] = [];
+    for (const a of actions) {
+      if (a.type === 'set_text' && a.when !== 'off') {
+        const r = await resolveRecipient(a.recipient);
+        resolved.push(r ? { ...a, number: r.number, name: r.name } : a);
+      } else resolved.push(a);
+    }
+    const placeActions = resolved.filter((a) => a.type !== 'add_event');
     if (!placeActions.length) return calendarNotes;
     const { places: next, notes } = applyActions(await loadPlaces(), placeActions, here);
     notes.push(...calendarNotes);
@@ -362,6 +389,7 @@ function describe(p: Place): string {
   if (p.remindOnArrive && p.task.trim()) parts.push(p.remindOnce ? 'remind once on arrival' : 'remind on arrival');
   if (p.signalOnArrive) parts.push('signal on arrival');
   if (p.signalOnLeave) parts.push('signal when leaving');
+  if (p.textWhen && p.textTo && p.textMessage) parts.push(`text ${p.textToName || p.textTo} when ${p.textWhen === 'arrive' ? 'arriving' : 'leaving'}`);
   return parts.length ? parts.join(' · ') : 'Nothing set up — add a task or a signal';
 }
 
@@ -386,7 +414,10 @@ function PlaceEditor(props: {
   const [radius, setRadius] = useState(String(props.initial.radius));
   const set = (patch: Partial<Place>) => setP((x) => ({ ...x, ...patch }));
 
-  const save = () => {
+  const [recipient, setRecipient] = useState(props.initial.textToName || props.initial.textTo || '');
+  const textWhen: TextWhen = p.textWhen ?? '';
+
+  const save = async () => {
     const m = coords.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
     const lat = m ? Number(m[1]) : NaN;
     const lng = m ? Number(m[2]) : NaN;
@@ -398,7 +429,23 @@ function PlaceEditor(props: {
       Alert.alert('Name needed', 'Give this place a name.');
       return;
     }
-    props.onSave({ ...p, name: p.name.trim(), latitude: lat, longitude: lng, radius: clampRadius(Number(radius)) });
+    let text: Partial<Place> = { textWhen: '' };
+    if (textWhen) {
+      const who = recipient.trim();
+      if (!who || !(p.textMessage ?? '').trim()) {
+        Alert.alert('Text not complete', 'Add who to text and the message, or set the text to Off.');
+        return;
+      }
+      // Unchanged since last save: keep the number we already found.
+      const unchanged = who === (props.initial.textToName || props.initial.textTo) && props.initial.textTo;
+      const found = unchanged ? { number: props.initial.textTo, name: props.initial.textToName } : await resolveRecipient(who);
+      if (!found) {
+        Alert.alert('Not found', `No phone number for "${who}" in your Contacts. Check the name, or type the number instead.`);
+        return;
+      }
+      text = { textWhen, textTo: found.number, textToName: looksLikeNumber(who) ? '' : found.name, textMessage: (p.textMessage ?? '').trim() };
+    }
+    props.onSave({ ...p, ...text, name: p.name.trim(), latitude: lat, longitude: lng, radius: clampRadius(Number(radius)) });
   };
 
   return (
@@ -440,6 +487,43 @@ function PlaceEditor(props: {
       <Toggle label="Send a signal when I leave" value={p.signalOnLeave} onChange={(v) => set({ signalOnLeave: v })} />
       <Toggle label="Send a signal when I arrive" value={p.signalOnArrive} onChange={(v) => set({ signalOnArrive: v })} />
       <Toggle label="Active" value={p.enabled} onChange={(v) => set({ enabled: v })} />
+
+      <Text style={[styles.h2, { marginTop: 20 }]}>Text someone</Text>
+      <View style={[styles.rowBetween, { justifyContent: 'flex-start' }]}>
+        {(
+          [
+            ['', 'Off'],
+            ['arrive', 'When I arrive'],
+            ['leave', 'When I leave'],
+          ] as [TextWhen, string][]
+        ).map(([value, label]) => (
+          <Pressable
+            key={value || 'off'}
+            onPress={() => set({ textWhen: value })}
+            style={[styles.pill, textWhen === value ? styles.pillOn : null]}
+          >
+            <Text style={[styles.pillText, textWhen === value ? styles.pillTextOn : null]}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {textWhen ? (
+        <>
+          <Field label="Who (a name from Contacts, or a phone number)">
+            <TextInput style={styles.input} value={recipient} onChangeText={setRecipient} placeholder="Sam" autoCorrect={false} />
+          </Field>
+          <Field label="Message">
+            <TextInput
+              style={styles.input}
+              value={p.textMessage ?? ''}
+              onChangeText={(textMessage) => set({ textMessage })}
+              placeholder="I'm here"
+            />
+          </Field>
+          <Text style={styles.muted}>
+            You'll get a notification; tap it and Messages opens with the text ready. Apple only lets you send it yourself.
+          </Text>
+        </>
+      ) : null}
 
       <View style={[styles.rowBetween, { marginTop: 20 }]}>
         <Pressable style={[styles.btn, styles.btnGhost]} onPress={props.onCancel}>
@@ -756,6 +840,10 @@ const styles = StyleSheet.create({
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#D0D5DD' },
   btnGhostText: { color: '#344054' },
   logLine: { fontSize: 13, paddingVertical: 3 },
+  pill: { borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  pillOn: { borderColor: '#1570EF', backgroundColor: '#EFF8FF' },
+  pillText: { fontSize: 14, color: '#344054' },
+  pillTextOn: { color: '#1570EF', fontWeight: '600' },
   voiceRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#E4E7EC' },
   stepBtn: {
     width: 36,

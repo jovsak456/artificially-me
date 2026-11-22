@@ -123,7 +123,7 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Smith app\)\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
+  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'set_place_text', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
   // Prompt + core profile are cached; nothing per-question in the system blocks.
   assert.equal(p.system.length, 2);
   assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
@@ -494,4 +494,18 @@ test('briefing includes only today\'s events', async () => {
   const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {}, fetchImpl: async () => ({ ok: false }) });
   const r = await app.handle(req('POST', '/briefing', { body: { localDate: '2026-11-24', calendar, timeZone: 'America/Chicago' } }));
   assert.equal(r.status, 200);
+});
+
+// --- texts ------------------------------------------------------------------
+
+test('Smith sets up a text on arrival; the phone gets an action and later reports it in context', () => {
+  const copy = [{ id: 'office', name: 'Office', task: '', remindOnce: false, paused: false, text: null }];
+  const on = toolToAction('set_place_text', { place_id: 'office', when: 'arrive', recipient: 'Sam', message: "I'm here" }, copy);
+  assert.deepEqual(on.action, { type: 'set_text', placeId: 'office', when: 'arrive', recipient: 'Sam', message: "I'm here" });
+  assert.ok(toolToAction('set_place_text', { place_id: 'office', when: 'arrive', recipient: '', message: 'x' }, copy).error);
+  assert.ok(toolToAction('set_place_text', { place_id: 'nope', when: 'off', recipient: '', message: '' }, copy).error);
+  assert.equal(toolToAction('set_place_text', { place_id: 'office', when: 'off', recipient: '', message: '' }, copy).action.when, 'off');
+
+  const parsed = parseAsk({ text: 'hi', places: [{ id: 'office', name: 'Office', text: { when: 'leave', to: 'Sam Smith', message: 'On my way' } }] });
+  assert.match(buildRequest(parsed).messages.at(-1).content, /texts Sam Smith "On my way" when leaving/);
 });

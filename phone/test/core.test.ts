@@ -298,3 +298,47 @@ test('calendar: events are shaped for Smith, actions are validated', () => {
     { type: 'add_event', title: 'Bad', start: 'tomorrow', durationMinutes: 60, allDay: false },
   ]).map((a) => a.type), ['add_event']);
 });
+
+import { hasText, smsUrl, looksLikeNumber } from '../src/core.ts';
+
+test('texts: offered on the right event, once per cooldown, and the place is watched for it', () => {
+  const office = newPlace({ id: 'office', name: 'Office', latitude: 1, longitude: 1, remindOnArrive: false,
+    textWhen: 'arrive', textTo: '+1 555 123 4567', textToName: 'Sam', textMessage: "I'm at the office" });
+  assert.ok(hasText(office));
+  const r = regionsFor([office])[0];
+  assert.deepEqual([r.notifyOnEnter, r.notifyOnExit], [true, false]);
+
+  const arrive = planEvent('enter', 'office', [office], settings, EMPTY_STATE, T);
+  assert.deepEqual(arrive.text, { to: '+1 555 123 4567', name: 'Sam', message: "I'm at the office" });
+  assert.equal(planEvent('exit', 'office', [office], settings, EMPTY_STATE, T).text, null);
+  let s = planEvent('exit', 'office', [office], settings, arrive.state, T + 1000).state;
+  assert.equal(planEvent('enter', 'office', [office], settings, s, T + 2000).text, null); // bounce
+  assert.ok(!hasText({ ...office, textMessage: ' ' }));
+  assert.equal(regionsFor([{ ...office, textWhen: '' }]).length, 0);
+});
+
+test('texts: Smith sets them up with a number from Contacts, or turns them off', () => {
+  const office = newPlace({ id: 'office', name: 'Office', latitude: 1, longitude: 1 });
+  const acts = parseActions([
+    { type: 'set_text', placeId: 'office', when: 'leave', recipient: 'Sam', message: 'On my way home' },
+    { type: 'set_text', placeId: 'office', when: 'arrive', recipient: '', message: 'x' },
+    { type: 'set_text', placeId: 'office', when: 'off', recipient: '', message: '' },
+  ]);
+  assert.equal(acts.length, 2);
+  const resolved = { ...acts[0], number: '+15551234567', name: 'Sam Smith' } as typeof acts[0];
+  const on = applyActions([office], [resolved], null);
+  assert.deepEqual(
+    [on.places[0].textWhen, on.places[0].textTo, on.places[0].textToName, on.places[0].textMessage],
+    ['leave', '+15551234567', 'Sam Smith', 'On my way home'],
+  );
+  assert.equal(placesForSmith(on.places)[0].text?.to, 'Sam Smith');
+  const notFound = applyActions([office], [acts[0]], null);
+  assert.match(notFound.notes[0], /couldn't find a phone number for Sam/);
+  assert.equal(applyActions(on.places, [acts[1]], null).places[0].textWhen, '');
+});
+
+test('texts: Messages link and number detection', () => {
+  assert.equal(smsUrl('+1 (555) 123-4567', "I'm here & safe"), 'sms:+15551234567&body=I%27m%20here%20%26%20safe'.replace('%27', "'"));
+  assert.ok(looksLikeNumber('+1 555 123 4567'));
+  assert.ok(!looksLikeNumber('Sam'));
+});
