@@ -25,6 +25,13 @@ Reminders:
 - Use add_place_here only when the user wants to save where they are now ("here", "this place").
 - After using a tool, confirm in one short sentence what you did. If reminders are switched off in the app, mention that they need to turn tracking on.
 
+Memory:
+- You have a small long-term memory of the user, shown in the context of each question. Use it naturally; don't recite it.
+- Use remember when the user asks you to, or when they tell you something lasting that will clearly help later (a preference, an allergy, a name, a routine). Don't store passing remarks, and don't store passwords, card numbers or other secrets even if asked; explain why instead.
+- Write each note as a short, self-contained fact, e.g. "Is vegetarian." or "Partner's name is Sam."
+- When a note becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
+- When you remember or forget something, say so briefly.
+
 You cannot yet look things up online or see their calendar or email; if asked, say that this is coming later.`;
 
 const MAX_TEXT = 2000;
@@ -74,6 +81,11 @@ export function parseAsk(body) {
 const MAX_PLACES = 50;
 
 /** One line per place, for the question's context. */
+export function describeNotes(notes) {
+  if (!notes.length) return 'You have no notes about the user yet.';
+  return `Your notes about the user:\n${notes.map((n) => `- [${n.id}] ${n.text}`).join('\n')}`;
+}
+
 export function describePlaces(places, trackingOn) {
   const lines = places.map((p) => {
     const bits = [`id ${p.id}`, `"${p.name}"`, p.task ? `task: "${p.task}"${p.remindOnce ? ' (remind once)' : ''}` : 'no task'];
@@ -125,6 +137,20 @@ export const TOOLS = [
       task: { type: 'string', description: 'Task to remind them of on arrival, or an empty string for none.' },
       remind_once: { type: 'boolean', description: 'true to clear the task after reminding once.' },
     }),
+  },
+  {
+    name: 'remember',
+    description: 'Save a short note about the user to your long-term memory, to use in future conversations.',
+    strict: true,
+    input_schema: strictObject({
+      note: { type: 'string', description: 'One short, self-contained fact, e.g. "Is vegetarian."' },
+    }),
+  },
+  {
+    name: 'forget',
+    description: 'Delete one note from your long-term memory, by its id from the notes list.',
+    strict: true,
+    input_schema: strictObject({ note_id: { type: 'string', description: 'id of the note, e.g. "n3"' } }),
   },
   {
     name: 'set_place_active',
@@ -185,9 +211,15 @@ export function toolToAction(name, input, places) {
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, notes = [] }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
-  const context = [localTime ? `It is now ${localTime} for the user.` : '', describePlaces(places, trackingOn)].filter(Boolean).join('\n');
+  const context = [
+    localTime ? `It is now ${localTime} for the user.` : '',
+    describeNotes(notes),
+    describePlaces(places, trackingOn),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   messages.push({ role: 'user', content: `<context>\n${context}\n</context>\n\n${text}` });
   return {
     model: MODEL,
@@ -210,10 +242,28 @@ export const MAX_ROUNDS = 4;
  * Ask Smith one question, letting it use the reminder tools.
  * Returns { reply, actions, model }. Throws SDK errors for the caller to describe.
  */
-export async function runAsk(anthropic, parsed) {
+/** Run Smith's memory tools against the hub's store. Returns { result } or { error }. */
+export async function runMemoryTool(name, input, store) {
+  if (name === 'remember') {
+    const text = typeof input?.note === 'string' ? input.note.trim() : '';
+    if (!text) return { error: 'The note is empty.' };
+    const note = await store.addNote(text);
+    if (!note) return { error: 'Memory is full. Ask the user which notes to forget first.' };
+    return { result: `Saved as ${note.id}: ${note.text}` };
+  }
+  if (name === 'forget') {
+    const note = await store.deleteNote(String(input?.note_id ?? ''));
+    if (!note) return { error: `There is no note with id ${input?.note_id}.` };
+    return { result: `Forgot ${note.id}: ${note.text}` };
+  }
+  return null;
+}
+
+export async function runAsk(anthropic, parsed, store) {
   const places = parsed.places.map((p) => ({ ...p })); // working copy the tools update
   const actions = [];
-  const first = buildRequest(parsed);
+  const notes = store ? await store.listNotes() : [];
+  const first = buildRequest({ ...parsed, notes });
   const messages = [...first.messages];
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -221,15 +271,20 @@ export async function runAsk(anthropic, parsed) {
     if (response.stop_reason !== 'tool_use') break;
     // Pass the assistant turn back unchanged (it may hold thinking blocks), then the results.
     messages.push({ role: 'assistant', content: response.content });
-    const results = response.content
-      .filter((b) => b.type === 'tool_use')
-      .map((b) => {
-        const out = toolToAction(b.name, b.input, places);
+    const results = [];
+    // In order, one at a time: memory tools write to the store.
+    for (const b of response.content.filter((x) => x.type === 'tool_use')) {
+      let out = store ? await runMemoryTool(b.name, b.input, store) : null;
+      if (!out) {
+        out = toolToAction(b.name, b.input, places);
         if (out.action) actions.push(out.action);
-        return out.error
+      }
+      results.push(
+        out.error
           ? { type: 'tool_result', tool_use_id: b.id, content: out.error, is_error: true }
-          : { type: 'tool_result', tool_use_id: b.id, content: out.result };
-      });
+          : { type: 'tool_result', tool_use_id: b.id, content: out.result },
+      );
+    }
     messages.push({ role: 'user', content: results });
   }
   let reply = replyFrom(response);

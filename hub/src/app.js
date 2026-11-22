@@ -77,7 +77,7 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     const parsed = parseAsk(body);
     if (parsed.error) return json(400, { error: parsed.error });
     try {
-      const { reply, actions, model } = await runAsk(anthropic, parsed);
+      const { reply, actions, model } = await runAsk(anthropic, parsed, store);
       return json(200, { reply, actions, model });
     } catch (e) {
       const d = describeError(e);
@@ -99,6 +99,8 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           return authorized(request) ? handleSignal(request) : json(401, { error: 'unauthorized' });
         case 'GET /signals':
           return authorized(request) ? json(200, await store.list()) : json(401, { error: 'unauthorized' });
+        case 'GET /notes':
+          return authorized(request) ? json(200, await store.listNotes()) : json(401, { error: 'unauthorized' });
         case 'POST /ask':
           return authorized(request) ? handleAsk(request) : json(401, { error: 'unauthorized' });
         default:

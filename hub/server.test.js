@@ -118,8 +118,8 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal(p.thinking, undefined);
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'set_place_active']);
+  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nYou have no notes about the user yet\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
+  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'remember', 'forget', 'set_place_active']);
   assert.ok(p.tools.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
   assert.equal('tool_choice' in p, false);
   assert.doesNotMatch(p.system, /2026|November/); // stays stable so it can be cached
@@ -164,7 +164,7 @@ test('Node server serves the app end to end', async () => {
     assert.equal(post.status, 200);
     const ask = await fetch(`${base}/ask`, { method: 'POST', headers: { Authorization: 'Bearer tok' }, body: JSON.stringify({ text: 'Hi' }) });
     assert.equal((await ask.json()).reply, 'Hello.');
-    assert.match(await (await fetch(base)).text(), /Smith · location signals/);
+    assert.match(await (await fetch(base)).text(), /What Smith remembers/);
   } finally {
     await new Promise((r) => server.close(r));
   }
@@ -238,4 +238,44 @@ test('parseAsk validates places', () => {
   const ok = parseAsk({ text: 'hi', places, trackingOn: true });
   assert.equal(ok.places[1].paused, true);
   assert.equal(ok.trackingOn, true);
+});
+
+// --- memory -----------------------------------------------------------------
+
+test('Smith remembers and forgets notes, sees them with every question, and they show on /notes', async () => {
+  const store = memoryStore();
+  await store.addNote('Likes long walks.');
+  const claude = fakeClaude((params) => {
+    const last = params.messages.at(-1);
+    if (typeof last.content === 'string') {
+      assert.match(last.content, /Your notes about the user:\n- \[n1\] Likes long walks\./);
+      return { model: MODEL, stop_reason: 'tool_use', content: [
+        toolUse('a', 'forget', { note_id: 'n1' }),
+        toolUse('b', 'remember', { note: 'Is vegetarian.' }),
+        toolUse('c', 'forget', { note_id: 'n9' }),
+      ] };
+    }
+    assert.deepEqual(last.content.map((r) => r.is_error === true), [false, false, true]);
+    assert.equal(last.content[1].content, 'Saved as n2: Is vegetarian.');
+    return textReply("Got it, I'll remember you're vegetarian.");
+  });
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { token: 't', body: { text: "I'm vegetarian now, forget the walks" } }))).json();
+  assert.deepEqual(r.actions, []);
+  const notes = await (await app.handle(req('GET', '/notes', { token: 't' }))).json();
+  assert.deepEqual(notes.map((n) => [n.id, n.text]), [['n2', 'Is vegetarian.']]);
+  assert.equal((await app.handle(req('GET', '/notes'))).status, 401);
+});
+
+test('memory is capped and notes are trimmed', async () => {
+  const store = memoryStore();
+  for (let i = 0; i < 100; i++) assert.ok(await store.addNote(`note ${i}`));
+  assert.equal(await store.addNote('one too many'), null);
+  const kvData = new Map();
+  const kv = kvStore({ get: async (k) => (kvData.has(k) ? JSON.parse(kvData.get(k)) : null), put: async (k, v) => kvData.set(k, v) });
+  const long = await kv.addNote('x'.repeat(500));
+  assert.equal(long.text.length, 300);
+  assert.equal((await kv.addNote('second')).id, 'n2');
+  await kv.deleteNote('n2');
+  assert.equal((await kv.addNote('third')).id, 'n3'); // ids are never reused
 });

@@ -21,6 +21,7 @@ The only running cost is Claude usage, billed per question by Anthropic.
 | `POST` | `/ask` | token | `{ "text": "…", "history": [{ "role": "user"\|"assistant", "text": "…" }], "localTime": "…" }` → `{ "reply": "…" }` |
 | `POST` | `/signal` | token | Location signal (format below) |
 | `GET` | `/signals` | token | Recent signals as JSON |
+| `GET` | `/notes` | token | What Smith remembers about you |
 | `GET` | `/` | — | Dashboard (asks for the token, then shows signals live) |
 | `GET` | `/health` | — | `{ ok, brain, locked }` |
 

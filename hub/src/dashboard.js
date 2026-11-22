@@ -8,21 +8,26 @@ export const DASHBOARD = `<!doctype html>
   @media (prefers-color-scheme: dark) { :root { --bg:#0c111d; --card:#161b26; --text:#f5f5f6; --muted:#94969c; --line:#333741; --leave:#fdb022; --arrive:#47cd89; } }
   body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
   main { max-width:720px; margin:0 auto; padding:24px 16px; }
-  h1 { font-size:22px; margin:0 0 4px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:17px; margin:24px 0 0; }
   .muted { color:var(--muted); font-size:13px; }
   button, input { font:inherit; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
   button { cursor:pointer; }
   ul { list-style:none; padding:0; margin:16px 0; }
   li { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px; }
   .ev { font-weight:600; } .leaving { color:var(--leave); } .arrived { color:var(--arrive); }
+  [hidden] { display:none !important; }
   form { display:flex; gap:8px; margin:16px 0; } input { flex:1; min-width:0; }
 </style></head>
 <body><main>
-  <h1>Smith · location signals</h1>
+  <h1>Smith hub</h1>
   <p class="muted"><span id="status">…</span> <button id="notify" hidden>Enable notifications</button> <button id="forget" hidden>Forget token</button></p>
   <form id="login" hidden><input id="token" type="password" placeholder="Hub token" autocomplete="current-password"><button>Unlock</button></form>
+  <h2>What Smith remembers</h2>
+  <ul id="notes"></ul>
+  <p id="noNotes" class="muted" hidden>Nothing yet. Tell Smith something like “remember that I’m vegetarian”. To remove a note, ask Smith to forget it.</p>
+  <h2>Location signals</h2>
   <ul id="list"></ul>
-  <p id="empty" class="muted" hidden>No signals yet. Use “Send test signal” in Smith’s settings.</p>
+  <p id="empty" class="muted" hidden>No signals yet. Use “Test hub connection” in Smith’s settings.</p>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -46,6 +51,16 @@ export const DASHBOARD = `<!doctype html>
     $('login').hidden = true; $('forget').hidden = !token; $('status').textContent = 'Live';
     const list = await r.json();
     $('empty').hidden = list.length > 0;
+    try {
+      const notes = await (await fetch('notes', { headers })).json();
+      $('noNotes').hidden = notes.length > 0;
+      $('notes').replaceChildren(...notes.map((n) => {
+        const li = document.createElement('li');
+        const t = document.createElement('div'); t.textContent = n.text;
+        const m = document.createElement('div'); m.className = 'muted'; m.textContent = 'Since ' + new Date(n.at).toLocaleDateString();
+        li.append(t, m); return li;
+      }));
+    } catch {}
     for (const s of [...list].reverse()) {
       const key = s.id || s.timestamp + s.event;
       if (seen.has(key)) continue;

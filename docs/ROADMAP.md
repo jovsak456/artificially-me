@@ -36,8 +36,8 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [ ] Later: wake word ("Smith"), hands-free
 
 ### 4. Smith remembers
-- [ ] Hub stores notes, preferences and past events (start with SQLite)
-- [ ] Skills can read and write memory ("remind me next time I'm at the shop…")
+- [x] Smith remembers notes and preferences (remember/forget tools, stored in Workers KV, shown on the hub page)
+- [ ] Memory across skills (e.g. use what Smith knows when setting reminders)
 
 ### 5. More skills
 - [ ] Calendar and email (e.g. Microsoft 365 / Google)
