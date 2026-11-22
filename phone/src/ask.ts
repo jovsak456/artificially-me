@@ -25,6 +25,16 @@ function localTime(d: Date): string {
 export interface AskContext {
   places: Place[];
   trackingOn: boolean;
+  /** Answer, but keep this exchange out of Smith's journal. */
+  private?: boolean;
+}
+
+function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {
+    return '';
+  }
 }
 
 export async function askSmith(
@@ -51,6 +61,8 @@ export async function askSmith(
         localTime: localTime(new Date()),
         places: placesForSmith(context.places),
         trackingOn: context.trackingOn,
+        private: context.private === true,
+        timeZone: timeZone(),
       }),
     });
     if (res.status === 401) return { ok: false, actions: [], reply: "My hub didn't accept the access token. Check it in Settings." };

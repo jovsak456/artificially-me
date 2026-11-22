@@ -21,7 +21,9 @@ The only running cost is Claude usage, billed per question by Anthropic.
 | `POST` | `/ask` | token | `{ "text": "…", "history": [{ "role": "user"\|"assistant", "text": "…" }], "localTime": "…" }` → `{ "reply": "…" }` |
 | `POST` | `/signal` | token | Location signal (format below) |
 | `GET` | `/signals` | token | Recent signals as JSON |
-| `GET` | `/notes` | token | What Smith remembers about you |
+| `GET` | `/memories` | token | Everything Smith remembers; `?q=words` searches notes and journal |
+| `POST` | `/memories/delete` | token | `{ "id": "m12" }` |
+| `POST` | `/journal/run` | token | Write the journal now (normally nightly at 09:00 UTC) |
 | `GET` | `/` | — | Dashboard (asks for the token, then shows signals live) |
 | `GET` | `/health` | — | `{ ok, brain, locked }` |
 
@@ -57,6 +59,16 @@ Extra options for local runs: `ON_SIGNAL` (a shell command run per signal, detai
   "timestamp": "2026-11-21T08:00:00.000Z"
 }
 ```
+
+## Smith's memory
+
+`src/memory.js` and `src/stores.js`. Three kinds, all in Workers KV:
+
+- **core**: up to 50 essentials, sent with every question in a cached part of the prompt;
+- **note**: long-term facts (up to 5,000 memories in total), found with the `recall` tool's word search;
+- **journal**: one entry per day, written by `src/journal.js` from the day's conversations and location signals.
+
+Questions marked `private` by the app are answered but never written to the journal.
 
 ## Smith's personality
 

@@ -11,3 +11,7 @@ keep_vars = true
 [[kv_namespaces]]
 binding = "SMITH_KV"
 id = "68fbe587208c462791021ea438f3fed2"
+
+# Nightly journal at 09:00 UTC (early morning in the Americas).
+[triggers]
+crons = ["0 9 * * *"]

@@ -4,6 +4,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createHubServer, validateSignal } from './server.js';
 import { createApp } from './src/app.js';
 import { memoryStore, kvStore } from './src/stores.js';
+import { search, terms, MAX_CORE } from './src/memory.js';
+import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
 import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
@@ -118,11 +120,15 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal(p.thinking, undefined);
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nYou have no notes about the user yet\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'remember', 'forget', 'set_place_active']);
+  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
+  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'remember', 'forget', 'recall', 'set_place_active']);
+  // Prompt + core profile are cached; nothing per-question in the system blocks.
+  assert.equal(p.system.length, 2);
+  assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
+  assert.match(p.system[1].text, /^Core profile/);
   assert.ok(p.tools.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
   assert.equal('tool_choice' in p, false);
-  assert.doesNotMatch(p.system, /2026|November/); // stays stable so it can be cached
+  assert.doesNotMatch(JSON.stringify(p.system), /November 21|7:42/); // stays stable so it can be cached
 });
 
 test('ask handles refusals, bad input, missing brain and API errors', async () => {
@@ -242,40 +248,112 @@ test('parseAsk validates places', () => {
 
 // --- memory -----------------------------------------------------------------
 
-test('Smith remembers and forgets notes, sees them with every question, and they show on /notes', async () => {
+const fakeKv = () => {
+  const data = new Map();
+  return { data, get: async (k) => (data.has(k) ? JSON.parse(data.get(k)) : null), put: async (k, v) => void data.set(k, v) };
+};
+
+test('Smith remembers core facts and notes, recalls them, and forgets', async () => {
   const store = memoryStore();
-  await store.addNote('Likes long walks.');
+  await store.addMemory('core', 'Is vegetarian.');
+  await store.addMemory('note', "Sam's favourite restaurant is Lotus Thai on 5th Street.");
   const claude = fakeClaude((params) => {
     const last = params.messages.at(-1);
     if (typeof last.content === 'string') {
-      assert.match(last.content, /Your notes about the user:\n- \[n1\] Likes long walks\./);
+      assert.match(params.system[1].text, /\[m1\] Is vegetarian\./);
+      assert.match(params.system[1].text, /holds 1 note and 0 journal entries/);
+      assert.doesNotMatch(params.system[1].text, /Lotus/); // notes are looked up, not always sent
       return { model: MODEL, stop_reason: 'tool_use', content: [
-        toolUse('a', 'forget', { note_id: 'n1' }),
-        toolUse('b', 'remember', { note: 'Is vegetarian.' }),
-        toolUse('c', 'forget', { note_id: 'n9' }),
+        toolUse('a', 'recall', { query: 'Sam restaurants' }),
+        toolUse('b', 'remember', { text: 'Partner is called Sam.', core: true }),
+        toolUse('c', 'forget', { memory_id: 'm99' }),
       ] };
     }
-    assert.deepEqual(last.content.map((r) => r.is_error === true), [false, false, true]);
-    assert.equal(last.content[1].content, 'Saved as n2: Is vegetarian.');
-    return textReply("Got it, I'll remember you're vegetarian.");
+    assert.match(last.content[0].content, /\[m2\] \(note, \d{4}-\d{2}-\d{2}\) Sam's favourite restaurant is Lotus Thai/);
+    assert.equal(last.content[1].content, 'Saved to the core profile as m3: Partner is called Sam.');
+    assert.equal(last.content[2].is_error, true);
+    return textReply('Sam loves Lotus Thai on 5th Street.');
   });
   const app = createApp({ store, token: 't', anthropic: claude, log: () => {} });
-  const r = await (await app.handle(req('POST', '/ask', { token: 't', body: { text: "I'm vegetarian now, forget the walks" } }))).json();
-  assert.deepEqual(r.actions, []);
-  const notes = await (await app.handle(req('GET', '/notes', { token: 't' }))).json();
-  assert.deepEqual(notes.map((n) => [n.id, n.text]), [['n2', 'Is vegetarian.']]);
-  assert.equal((await app.handle(req('GET', '/notes'))).status, 401);
+  const r = await (await app.handle(req('POST', '/ask', { token: 't', body: { text: "Where should I take Sam? She's my partner.", timeZone: 'America/Chicago' } }))).json();
+  assert.equal(r.reply, 'Sam loves Lotus Thai on 5th Street.');
+  assert.equal(await store.getTimeZone(), 'America/Chicago');
+  assert.equal((await store.listExchanges()).length, 1);
+
+  const all = await (await app.handle(req('GET', '/memories', { token: 't' }))).json();
+  assert.deepEqual(all.map((m) => m.kind), ['core', 'note', 'core']);
+  const found = await (await app.handle(req('GET', '/memories?q=lotus', { token: 't' }))).json();
+  assert.deepEqual(found.map((m) => m.id), ['m2']);
+  assert.equal((await app.handle(req('POST', '/memories/delete', { token: 't', body: { id: 'm2' } }))).status, 200);
+  assert.equal((await app.handle(req('POST', '/memories/delete', { token: 't', body: { id: 'm2' } }))).status, 404);
+  assert.equal((await app.handle(req('GET', '/memories'))).status, 401);
 });
 
-test('memory is capped and notes are trimmed', async () => {
+test('private questions are answered but never logged for the journal', async () => {
   const store = memoryStore();
-  for (let i = 0; i < 100; i++) assert.ok(await store.addNote(`note ${i}`));
-  assert.equal(await store.addNote('one too many'), null);
-  const kvData = new Map();
-  const kv = kvStore({ get: async (k) => (kvData.has(k) ? JSON.parse(kvData.get(k)) : null), put: async (k, v) => kvData.set(k, v) });
-  const long = await kv.addNote('x'.repeat(500));
-  assert.equal(long.text.length, 300);
-  assert.equal((await kv.addNote('second')).id, 'n2');
-  await kv.deleteNote('n2');
-  assert.equal((await kv.addNote('third')).id, 'n3'); // ids are never reused
+  const app = createApp({ store, anthropic: fakeClaude(() => textReply('OK.')), log: () => {} });
+  await app.handle(req('POST', '/ask', { body: { text: 'secret plans', private: true } }));
+  assert.equal((await store.listExchanges()).length, 0);
+});
+
+test('core profile is capped, ids are never reused, and old notes move into the core profile', async () => {
+  const kv = fakeKv();
+  kv.data.set('notes', JSON.stringify([{ id: 'n1', text: 'Is vegetarian.', at: '2026-11-22T00:00:00Z' }]));
+  const store = kvStore(kv);
+  const migrated = await store.listMemories();
+  assert.deepEqual(migrated.map((m) => [m.id, m.kind, m.text]), [['m1', 'core', 'Is vegetarian.']]);
+  assert.equal(kv.data.get('notes'), '[]');
+  for (let i = 1; i < MAX_CORE; i++) assert.ok(!(await store.addMemory('core', `fact ${i}`)).error);
+  assert.match((await store.addMemory('core', 'one too many')).error, /core profile is full/);
+  const note = await store.addMemory('note', 'x'.repeat(500));
+  assert.equal(note.text.length, 300);
+  await store.deleteMemory(note.id);
+  assert.notEqual((await store.addMemory('note', 'again')).id, note.id);
+});
+
+test('recall search matches word forms and ranks rarer words higher', () => {
+  assert.deepEqual(terms('Restaurants Sam liked'), ['restaurant', 'sam', 'lik']);
+  const mem = [
+    { id: 'a', text: 'Sam liked the Thai restaurant', at: '2026-11-01T00:00:00Z' },
+    { id: 'b', text: 'Went to a restaurant for lunch', at: '2026-11-02T00:00:00Z' },
+    { id: 'c', text: 'Dentist is Dr. Patel', at: '2026-11-03T00:00:00Z' },
+  ];
+  assert.deepEqual(search(mem, 'which restaurants did Sam like?').map((m) => m.id), ['a', 'b']);
+  assert.deepEqual(search(mem, 'the of and'), []);
+});
+
+// --- journal ----------------------------------------------------------------
+
+test('nightly journal summarises the day, saves new facts once, and clears the log', async () => {
+  const store = memoryStore();
+  await store.addMemory('core', 'Is vegetarian.', '2026-11-20T00:00:00Z');
+  await store.setTimeZone('America/Chicago');
+  await store.logExchange('Find me a vegetarian taco place', 'Try Verde on Main.', '2026-11-22T01:00:00Z');
+  await store.add({ id: 's', event: 'arrived', place: { name: 'Gym' }, timestamp: '2026-11-22T00:30:00Z' });
+  const claude = fakeClaude((params) => {
+    assert.deepEqual(params.output_config.format, { type: 'json_schema', schema: JOURNAL_SCHEMA });
+    const content = params.messages[0].content;
+    assert.match(content, /User: Find me a vegetarian taco place/);
+    assert.match(content, /Arrived at Gym/);
+    assert.match(content, /Sat 6:30 PM\] Arrived at Gym/); // local time, not UTC
+    return textReply(JSON.stringify({
+      entry: 'Went to the gym in the evening and asked for a vegetarian taco place; Smith suggested Verde on Main.',
+      new_memories: [{ text: 'Is vegetarian.', core: true }, { text: 'Likes tacos.', core: false }],
+    }));
+  });
+  const out = await runJournal(claude, store, new Date('2026-11-22T09:00:00Z'));
+  assert.equal(out.added, 1); // "Is vegetarian." was already known
+  const mems = await store.listMemories();
+  assert.deepEqual(mems.map((m) => m.kind), ['core', 'journal', 'note']);
+  assert.equal((await store.listExchanges()).length, 0);
+  // Nothing new since: no second call.
+  assert.deepEqual(await runJournal(claude, store, new Date('2026-11-23T09:00:00Z')), { skipped: true });
+  assert.equal(claude.calls.length, 1);
+});
+
+test('journal can be run by hand and needs the token', async () => {
+  const store = memoryStore();
+  const app = createApp({ store, token: 't', anthropic: fakeClaude(() => textReply('{}')), log: () => {} });
+  assert.equal((await app.handle(req('POST', '/journal/run'))).status, 401);
+  assert.deepEqual(await (await app.handle(req('POST', '/journal/run', { token: 't' }))).json(), { skipped: true });
 });

@@ -37,6 +37,11 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 
 ### 4. Smith remembers
 - [x] Smith remembers notes and preferences (remember/forget tools, stored in Workers KV, shown on the hub page)
+- [x] Two layers: core profile (always in the cached prompt) + long-term notes looked up with a recall tool
+- [x] Nightly journal (Cloudflare cron, 09:00 UTC): summary of the day + new lasting facts; private conversations excluded
+- [x] Hub page as memory manager: browse, search, delete, export, run the journal by hand
+- [ ] Meaning-based search (Workers AI embeddings) if word search falls short
+- [ ] Move memory to D1 if it outgrows KV (needs D1 permission on the Cloudflare token)
 - [ ] Memory across skills (e.g. use what Smith knows when setting reminders)
 
 ### 5. More skills

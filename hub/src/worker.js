@@ -4,11 +4,20 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createApp } from './app.js';
 import { kvStore } from './stores.js';
+import { runJournal } from './journal.js';
 
 // The names the user first gave the secrets in the dashboard are accepted too.
 const secret = (env, ...names) => names.map((n) => env[n]).find((v) => typeof v === 'string' && v.trim()) ?? '';
 
 export default {
+  // Nightly (see [triggers] in wrangler.toml): write the journal from the day's conversations.
+  async scheduled(event, env, ctx) {
+    const apiKey = secret(env, 'ANTHROPIC_API_KEY', 'Anthropic-API-Key');
+    if (!apiKey) return;
+    const anthropic = new Anthropic({ apiKey: apiKey.trim() });
+    ctx.waitUntil(runJournal(anthropic, kvStore(env.SMITH_KV)).then((r) => console.log('journal', JSON.stringify(r))));
+  },
+
   async fetch(request, env) {
     const apiKey = secret(env, 'ANTHROPIC_API_KEY', 'Anthropic-API-Key');
     const app = createApp({

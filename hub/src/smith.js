@@ -1,5 +1,6 @@
 // Smith's personality and the call to Claude. Kept separate so the prompt is easy to tune.
 import Anthropic from '@anthropic-ai/sdk';
+import { day, describeCore, describeRecent } from './memory.js';
 
 export const MODEL = 'claude-sonnet-5-5';
 
@@ -26,10 +27,12 @@ Reminders:
 - After using a tool, confirm in one short sentence what you did. If reminders are switched off in the app, mention that they need to turn tracking on.
 
 Memory:
-- You have a small long-term memory of the user, shown in the context of each question. Use it naturally; don't recite it.
-- Use remember when the user asks you to, or when they tell you something lasting that will clearly help later (a preference, an allergy, a name, a routine). Don't store passing remarks, and don't store passwords, card numbers or other secrets even if asked; explain why instead.
-- Write each note as a short, self-contained fact, e.g. "Is vegetarian." or "Partner's name is Sam."
-- When a note becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
+- You have a memory of the user in three parts. The core profile (below this prompt) is always with you: their name, the people close to them, diet, health needs, home and work, routines. Long-term notes hold everything else worth keeping. A journal holds short daily summaries of your conversations and where they went.
+- Use what you know naturally; don't recite it.
+- When a question might depend on something from the past ("that restaurant", "what did I say about…", "when did I last…"), use recall before answering. Recall searches notes and the journal by words, so search with the key words and try a different wording if nothing comes back.
+- Use remember when the user asks you to, or when they tell you something lasting that will clearly help later. Set core to true only for the essentials listed above; everything else is a long-term note. Don't store passing remarks, and never store passwords, card numbers or other secrets, even if asked; explain why instead.
+- Write each memory as a short, self-contained fact with any names and dates, e.g. "Is vegetarian." or "Sam's favourite restaurant is Lotus Thai on 5th Street (said 2026-11-22)."
+- When a memory becomes wrong or the user asks you to forget something, use forget, then remember the corrected fact if there is one.
 - When you remember or forget something, say so briefly.
 
 You cannot yet look things up online or see their calendar or email; if asked, say that this is coming later.`;
@@ -75,17 +78,23 @@ export function parseAsk(body) {
     });
   }
   const trackingOn = body.trackingOn === true;
-  return { text, history, localTime, places, trackingOn };
+  // The phone can mark a question as private: it is answered but never written to the journal.
+  const isPrivate = body.private === true;
+  let timeZone = '';
+  if (typeof body.timeZone === 'string' && body.timeZone.length < 64) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: body.timeZone });
+      timeZone = body.timeZone;
+    } catch {
+      timeZone = '';
+    }
+  }
+  return { text, history, localTime, places, trackingOn, private: isPrivate, timeZone };
 }
 
 const MAX_PLACES = 50;
 
 /** One line per place, for the question's context. */
-export function describeNotes(notes) {
-  if (!notes.length) return 'You have no notes about the user yet.';
-  return `Your notes about the user:\n${notes.map((n) => `- [${n.id}] ${n.text}`).join('\n')}`;
-}
-
 export function describePlaces(places, trackingOn) {
   const lines = places.map((p) => {
     const bits = [`id ${p.id}`, `"${p.name}"`, p.task ? `task: "${p.task}"${p.remindOnce ? ' (remind once)' : ''}` : 'no task'];
@@ -140,17 +149,24 @@ export const TOOLS = [
   },
   {
     name: 'remember',
-    description: 'Save a short note about the user to your long-term memory, to use in future conversations.',
+    description: 'Save one short fact about the user to memory, for future conversations.',
     strict: true,
     input_schema: strictObject({
-      note: { type: 'string', description: 'One short, self-contained fact, e.g. "Is vegetarian."' },
+      text: { type: 'string', description: 'One short, self-contained fact with names and dates, e.g. "Is vegetarian."' },
+      core: { type: 'boolean', description: 'true only for core profile essentials (name, close people, diet, health, home/work, routines); false for everything else.' },
     }),
   },
   {
     name: 'forget',
-    description: 'Delete one note from your long-term memory, by its id from the notes list.',
+    description: 'Delete one memory (core profile item, note or journal entry) by its id.',
     strict: true,
-    input_schema: strictObject({ note_id: { type: 'string', description: 'id of the note, e.g. "n3"' } }),
+    input_schema: strictObject({ memory_id: { type: 'string', description: 'id of the memory, e.g. "m12"' } }),
+  },
+  {
+    name: 'recall',
+    description: 'Search long-term notes and the journal by key words. Returns the best matches with their ids and dates.',
+    strict: true,
+    input_schema: strictObject({ query: { type: 'string', description: 'Key words to search for, e.g. "Sam restaurant".' } }),
   },
   {
     name: 'set_place_active',
@@ -211,11 +227,11 @@ export function toolToAction(name, input, places) {
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false, notes = [] }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [] }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
   const context = [
     localTime ? `It is now ${localTime} for the user.` : '',
-    describeNotes(notes),
+    describeRecent(memories),
     describePlaces(places, trackingOn),
   ]
     .filter(Boolean)
@@ -230,7 +246,12 @@ export function buildRequest({ text, history, localTime, places = [], trackingOn
     // If a safety classifier declines, let the API retry on a suitable fallback model automatically.
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    system: SYSTEM_PROMPT,
+    // The prompt and the core profile change rarely, so they're cached (cheaper and faster on
+    // every question). Per-question details (time, places, recent journal) go in the message.
+    system: [
+      { type: 'text', text: SYSTEM_PROMPT },
+      { type: 'text', text: describeCore(memories), cache_control: { type: 'ephemeral' } },
+    ],
     messages: messagesOverride ?? messages,
   };
 }
@@ -242,19 +263,26 @@ export const MAX_ROUNDS = 4;
  * Ask Smith one question, letting it use the reminder tools.
  * Returns { reply, actions, model }. Throws SDK errors for the caller to describe.
  */
-/** Run Smith's memory tools against the hub's store. Returns { result } or { error }. */
+/** Run Smith's memory tools against the hub's store. Returns { result } / { error }, or null for other tools. */
 export async function runMemoryTool(name, input, store) {
   if (name === 'remember') {
-    const text = typeof input?.note === 'string' ? input.note.trim() : '';
-    if (!text) return { error: 'The note is empty.' };
-    const note = await store.addNote(text);
-    if (!note) return { error: 'Memory is full. Ask the user which notes to forget first.' };
-    return { result: `Saved as ${note.id}: ${note.text}` };
+    const text = typeof input?.text === 'string' ? input.text.trim() : '';
+    if (!text) return { error: 'The memory is empty.' };
+    const kind = input.core === true ? 'core' : 'note';
+    const memory = await store.addMemory(kind, text);
+    if (memory.error) return { error: memory.error };
+    return { result: `Saved ${kind === 'core' ? 'to the core profile' : 'as a long-term note'} as ${memory.id}: ${memory.text}` };
   }
   if (name === 'forget') {
-    const note = await store.deleteNote(String(input?.note_id ?? ''));
-    if (!note) return { error: `There is no note with id ${input?.note_id}.` };
-    return { result: `Forgot ${note.id}: ${note.text}` };
+    const memory = await store.deleteMemory(String(input?.memory_id ?? ''));
+    if (!memory) return { error: `There is no memory with id ${input?.memory_id}.` };
+    return { result: `Forgot ${memory.id}: ${memory.text}` };
+  }
+  if (name === 'recall') {
+    const query = typeof input?.query === 'string' ? input.query : '';
+    const found = await store.searchMemories(query, 8);
+    if (!found.length) return { result: `Nothing in memory matches "${query}".` };
+    return { result: found.map((m) => `[${m.id}] (${m.kind}, ${day(m.at)}) ${m.text}`).join('\n') };
   }
   return null;
 }
@@ -262,8 +290,8 @@ export async function runMemoryTool(name, input, store) {
 export async function runAsk(anthropic, parsed, store) {
   const places = parsed.places.map((p) => ({ ...p })); // working copy the tools update
   const actions = [];
-  const notes = store ? await store.listNotes() : [];
-  const first = buildRequest({ ...parsed, notes });
+  const memories = store ? await store.listMemories() : [];
+  const first = buildRequest({ ...parsed, memories });
   const messages = [...first.messages];
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {
