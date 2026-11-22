@@ -38,6 +38,8 @@ export interface Settings {
   deviceName: string;
   /** Smith reads arrival reminders aloud. */
   speakReminders: boolean;
+  /** Cloud voice played via the hub (see CLOUD_VOICES); '' = the iPhone's own voice. */
+  cloudVoice: string;
   /** iOS voice identifier; empty = the system's default English voice. */
   voiceId: string;
   /** 1.0 = normal. */
@@ -102,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   authToken: '',
   deviceName: 'My phone',
   speakReminders: true,
+  cloudVoice: 'neptune',
   voiceId: '',
   // Slightly lower and slower than default: calm and unhurried.
   voicePitch: 0.95,
@@ -200,7 +203,7 @@ export function normalizeHubUrl(url: string): string {
 }
 
 /** Full URL of a hub endpoint, or '' when no hub is set. */
-export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing'): string {
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing' | '/speak'): string {
   const base = normalizeHubUrl(settings.hubUrl);
   return base ? base + path : '';
 }
@@ -534,4 +537,25 @@ export function shouldAutoPlayBriefing(now: Date, settings: Settings, lastPlayed
   if (!t) return false;
   const minutes = now.getHours() * 60 + now.getMinutes();
   return minutes >= t.hour * 60 + t.minute && now.getHours() < 12;
+}
+
+// ---------------------------------------------------------------------------
+// Cloud voices (Deepgram Aura 2 via the hub). Any Aura 2 speaker works on the hub;
+// these are the calm, warm, American-sounding ones offered in Settings.
+export const CLOUD_VOICES: { id: string; label: string }[] = [
+  { id: 'neptune', label: 'Neptune: professional, patient' },
+  { id: 'odysseus', label: 'Odysseus: calm, smooth' },
+  { id: 'mars', label: 'Mars: smooth, deeper' },
+  { id: 'pluto', label: 'Pluto: calm, empathetic' },
+  { id: 'orion', label: 'Orion: approachable, polite' },
+  { id: 'arcas', label: 'Arcas: natural, clear' },
+  { id: 'zeus', label: 'Zeus: deep, trustworthy' },
+  { id: 'orpheus', label: 'Orpheus: clear, confident' },
+];
+
+/** URL that streams `text` in the chosen cloud voice, or '' when cloud voice is off. */
+export function speakUrl(settings: Pick<Settings, 'hubUrl' | 'cloudVoice'>, text: string): string {
+  const base = hubEndpoint(settings, '/speak');
+  if (!base || !settings.cloudVoice || !text.trim()) return '';
+  return `${base}?voice=${encodeURIComponent(settings.cloudVoice)}&text=${encodeURIComponent(text.trim().slice(0, 2000))}`;
 }

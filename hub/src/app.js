@@ -4,6 +4,7 @@ import { DASHBOARD } from './dashboard.js';
 import { describeError, parseAsk, parsePlaces, runAsk } from './smith.js';
 import { getBriefing, parseBriefing } from './briefing.js';
 import { runJournal } from './journal.js';
+import { DEFAULT_VOICE, MAX_SPEAK_TEXT, VOICES } from './voices.js';
 
 const MAX_BODY = 64 * 1024;
 const EVENTS = new Set(['leaving', 'arrived']);
@@ -41,7 +42,10 @@ const json = (status, body) =>
  * @param {(signal:object)=>void} [opts.onSignal]
  * @param {(msg:string)=>void} [opts.log]
  */
-export function createApp({ store, token = '', requireToken = false, anthropic = null, onSignal, log = console.log, fetchImpl = (...a) => fetch(...a) }) {
+/**
+ * @param {(text:string, voice:string) => Promise<Response>} [opts.tts] text-to-speech; /speak is off without it
+ */
+export function createApp({ store, token = '', requireToken = false, anthropic = null, tts = null, onSignal, log = console.log, fetchImpl = (...a) => fetch(...a) }) {
   function authorized(request) {
     if (!token) return !requireToken;
     return safeEqual(request.headers.get('authorization') ?? '', `Bearer ${token}`);
@@ -99,7 +103,7 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
         case 'GET /':
           return new Response(DASHBOARD, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
         case 'GET /health':
-          return json(200, { ok: true, brain: Boolean(anthropic), locked: Boolean(token) });
+          return json(200, { ok: true, brain: Boolean(anthropic), voice: Boolean(tts), locked: Boolean(token) });
         case 'POST /signal':
           return authorized(request) ? handleSignal(request) : json(401, { error: 'unauthorized' });
         case 'GET /signals':
@@ -107,6 +111,28 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
         case 'GET /memories':
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           return json(200, url.searchParams.get('q') ? await store.searchMemories(url.searchParams.get('q'), 50) : await store.listMemories());
+        case 'GET /speak': {
+          // Smith's words as audio in the chosen voice. GET so the phone's audio player can stream it.
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          if (!tts) return json(503, { error: 'no_voice' });
+          const text = (url.searchParams.get('text') ?? '').trim();
+          const voice = url.searchParams.get('voice') || DEFAULT_VOICE;
+          if (!text) return json(400, { error: 'text is required' });
+          if (text.length > MAX_SPEAK_TEXT) return json(400, { error: `text is longer than ${MAX_SPEAK_TEXT} characters` });
+          if (!VOICES.includes(voice)) return json(400, { error: 'unknown voice' });
+          try {
+            const audio = await tts(text, voice);
+            if (!audio.ok) {
+              log(`speak failed: ${audio.status}`);
+              return json(503, { error: 'voice_unavailable' });
+            }
+            return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' } });
+          } catch (e) {
+            // e.g. the free daily allowance is used up: the phone falls back to its own voice.
+            log(`speak failed: ${e?.message ?? e}`);
+            return json(503, { error: 'voice_unavailable' });
+          }
+        }
         case 'POST /briefing': {
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           if (!anthropic) return json(503, { error: 'not_configured', reply: "My brain isn't connected yet." });

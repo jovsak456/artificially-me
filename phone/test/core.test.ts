@@ -264,3 +264,13 @@ test('briefing auto-plays once a day, between the briefing time and noon', () =>
   assert.equal(shouldAutoPlayBriefing(at(9), { ...s, briefingAutoPlay: false }, ''), false);
   assert.equal(shouldAutoPlayBriefing(at(9), { ...s, briefingEnabled: false }, ''), false);
 });
+
+import { speakUrl, CLOUD_VOICES } from '../src/core.ts';
+
+test('cloud voice URL', () => {
+  assert.equal(CLOUD_VOICES[0].id, DEFAULT_SETTINGS.cloudVoice);
+  assert.equal(speakUrl({ hubUrl: 'https://hub.example/', cloudVoice: 'neptune' }, ' Good evening & welcome '), 'https://hub.example/speak?voice=neptune&text=Good%20evening%20%26%20welcome');
+  assert.equal(speakUrl({ hubUrl: 'https://hub.example', cloudVoice: '' }, 'hi'), '');
+  assert.equal(speakUrl({ hubUrl: '', cloudVoice: 'neptune' }, 'hi'), '');
+  assert.equal(speakUrl({ hubUrl: 'https://h', cloudVoice: 'neptune' }, 'x'.repeat(3000)).length, 'https://h/speak?voice=neptune&text='.length + 2000);
+});
