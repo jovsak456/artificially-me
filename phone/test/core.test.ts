@@ -12,11 +12,22 @@ import {
   presenceAt,
   pruneOutbox,
   regionsFor,
-  validateWebhookUrl,
+  validateHubUrl,
+  normalizeHubUrl,
+  hubEndpoint,
+  activeHistory,
+  CONVERSATION_IDLE_MS,
   clampRadius,
+  DEFAULT_SETTINGS,
+  greeting,
+  spokenReminder,
+  clampVoice,
+  PITCH_RANGE,
+  rankVoices,
+  voiceTier,
 } from '../src/core.ts';
 
-const settings: Settings = { webhookUrl: 'https://example.test/hook', authToken: 't', deviceName: 'Phone' };
+const settings: Settings = { ...DEFAULT_SETTINGS, hubUrl: 'https://example.test', authToken: 't', deviceName: 'Phone' };
 const home: Place = newPlace({
   id: 'home',
   name: 'Home',
@@ -40,7 +51,9 @@ const T = 1_800_000_000_000;
 
 test('arriving shows the task reminder, sends a signal and clears a one-time task', () => {
   const plan = planEvent('enter', 'shop', places, settings, EMPTY_STATE, T);
-  assert.deepEqual(plan.reminder, { title: "You're at Shop", body: 'Buy milk' });
+  assert.equal(plan.reminder?.title, "You're at Shop");
+  assert.equal(plan.reminder?.body, 'Buy milk');
+  assert.match(plan.reminder!.spoken, /You've arrived at Shop\. A reminder: buy milk\.$/);
   assert.equal(plan.signal?.event, 'arrived');
   assert.equal(plan.signal?.task, 'Buy milk');
   assert.equal(plan.signal?.device, 'Phone');
@@ -74,7 +87,7 @@ test('boundary bounce within the cooldown does not resend', () => {
 });
 
 test('no signal when no webhook is configured', () => {
-  const plan = planEvent('exit', 'home', places, { ...settings, webhookUrl: '' }, EMPTY_STATE, T);
+  const plan = planEvent('exit', 'home', places, { ...settings, hubUrl: '' }, EMPTY_STATE, T);
   assert.equal(plan.signal, null);
 });
 
@@ -116,9 +129,9 @@ test('distanceMeters is roughly right', () => {
 });
 
 test('validation helpers', () => {
-  assert.equal(validateWebhookUrl(''), null);
-  assert.equal(validateWebhookUrl('https://x.y/z'), null);
-  assert.ok(validateWebhookUrl('ftp://x'));
+  assert.equal(validateHubUrl(''), null);
+  assert.equal(validateHubUrl('https://x.y/z'), null);
+  assert.ok(validateHubUrl('ftp://x'));
   assert.equal(clampRadius(10), 100);
   assert.equal(clampRadius(99999), 5000);
   assert.equal(clampRadius(NaN), 100);
@@ -129,4 +142,102 @@ test('pruneOutbox drops stale and excess signals', () => {
   const out = pruneOutbox([mk(25 * 3600_000), mk(1000)], T);
   assert.equal(out.length, 1);
   assert.equal(pruneOutbox(Array.from({ length: 60 }, () => mk(0)), T).length, 50);
+});
+
+test('greeting follows the time of day', () => {
+  const at = (h: number) => new Date(2026, 0, 1, h, 0);
+  assert.equal(greeting(at(8)), 'Good morning.');
+  assert.equal(greeting(at(14)), 'Good afternoon.');
+  assert.equal(greeting(at(19)), 'Good evening.');
+  assert.equal(greeting(at(2)), 'Hello.');
+});
+
+test('spoken reminder reads naturally', () => {
+  const eve = new Date(2026, 0, 1, 19, 0);
+  assert.equal(spokenReminder('Home', 'Take out the bins', eve), "Good evening. You've arrived at Home. A reminder: take out the bins.");
+  assert.equal(spokenReminder('Gym', '  return   towel! ', eve), "Good evening. You've arrived at Gym. A reminder: return towel!");
+  assert.equal(spokenReminder('Gym', '', eve), "Good evening. You've arrived at Gym.");
+});
+
+test('voice settings are clamped', () => {
+  assert.equal(clampVoice(5, PITCH_RANGE), 2);
+  assert.equal(clampVoice(0.123, PITCH_RANGE), 0.5);
+  assert.equal(clampVoice(0.951, PITCH_RANGE), 0.95);
+  assert.equal(clampVoice(NaN, PITCH_RANGE), 1);
+});
+
+test('voices: premium detected from identifier, novelty and non-English removed, best first', () => {
+  assert.equal(voiceTier({ identifier: 'com.apple.voice.premium.en-US.Zoe', quality: 'Default' }), 'Premium');
+  assert.equal(voiceTier({ identifier: 'com.apple.voice.compact.en-US.Samantha', quality: 'Enhanced' }), 'Enhanced');
+  const ranked = rankVoices([
+    { identifier: 'com.apple.voice.compact.en-GB.Daniel', name: 'Daniel', language: 'en-GB', quality: 'Default' },
+    { identifier: 'com.apple.voice.compact.en-US.Samantha', name: 'Samantha', language: 'en-US', quality: 'Default' },
+    { identifier: 'com.apple.voice.enhanced.en-US.Evan', name: 'Evan', language: 'en-US', quality: 'Enhanced' },
+    { identifier: 'com.apple.voice.premium.en-US.Zoe', name: 'Zoe', language: 'en-US', quality: 'Default' },
+    { identifier: 'com.apple.speech.synthesis.voice.Zarvox', name: 'Zarvox', language: 'en-US', quality: 'Default' },
+    { identifier: 'com.apple.voice.compact.fr-FR.Thomas', name: 'Thomas', language: 'fr-FR', quality: 'Default' },
+  ]);
+  assert.deepEqual(ranked.map((v) => v.name), ['Zoe', 'Evan', 'Samantha', 'Daniel']);
+});
+
+test('hub addresses: old webhook URLs and trailing slashes are normalised', () => {
+  assert.equal(normalizeHubUrl(' https://hub.example/signal '), 'https://hub.example');
+  assert.equal(normalizeHubUrl('https://hub.example//'), 'https://hub.example');
+  assert.equal(hubEndpoint({ hubUrl: 'https://hub.example/' }, '/ask'), 'https://hub.example/ask');
+  assert.equal(hubEndpoint({ hubUrl: 'https://hub.example/signal' }, '/signal'), 'https://hub.example/signal');
+  assert.equal(hubEndpoint({ hubUrl: '' }, '/ask'), '');
+});
+
+test('conversation history resets after a quiet spell and is capped', () => {
+  const t = (i: number, at: number) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', text: String(i), at });
+  const turns = Array.from({ length: 30 }, (_, i) => t(i, T + i));
+  assert.equal(activeHistory(turns, T + 30).length, 20);
+  assert.equal(activeHistory(turns, T + 29 + CONVERSATION_IDLE_MS + 1).length, 0);
+  assert.deepEqual(activeHistory([], T), []);
+});
+
+import { applyActions, parseActions, placesForSmith } from '../src/core.ts';
+
+test('parseActions keeps only well-formed actions', () => {
+  const acts = parseActions([
+    { type: 'set_task', placeId: 'shop', task: ' buy eggs ', remindOnce: true },
+    { type: 'set_task', placeId: 'shop', task: '' },
+    { type: 'add_place', name: 'Gym', task: '', remindOnce: false },
+    { type: 'set_active', placeId: 'home', active: 'yes' },
+    { type: 'delete_everything' },
+    null,
+  ]);
+  assert.deepEqual(acts, [
+    { type: 'set_task', placeId: 'shop', task: 'buy eggs', remindOnce: true },
+    { type: 'add_place', name: 'Gym', task: '', remindOnce: false },
+  ]);
+  assert.deepEqual(parseActions('nope'), []);
+});
+
+test('applyActions changes tasks, pauses places and saves new ones here', () => {
+  const start = [{ ...home, task: '' }, { ...shop, remindOnArrive: false }];
+  const { places: next, notes } = applyActions(
+    start,
+    [
+      { type: 'set_task', placeId: 'shop', task: 'buy eggs', remindOnce: false },
+      { type: 'set_active', placeId: 'home', active: false },
+      { type: 'add_place', name: 'Gym', task: 'return towel', remindOnce: true },
+      { type: 'clear_task', placeId: 'gone' },
+    ],
+    { latitude: 1, longitude: 2 },
+  );
+  assert.equal(next.find((p) => p.id === 'shop')?.task, 'buy eggs');
+  assert.equal(next.find((p) => p.id === 'shop')?.remindOnArrive, true);
+  assert.equal(next.find((p) => p.id === 'home')?.enabled, false);
+  const gym = next.find((p) => p.name === 'Gym');
+  assert.ok(gym && gym.latitude === 1 && gym.task === 'return towel' && gym.remindOnce);
+  assert.equal(notes.length, 1);
+  assert.equal(start[1].task, 'Buy milk'); // original untouched
+});
+
+test('applyActions without a location skips new places with a note', () => {
+  const { places: next, notes } = applyActions([home], [{ type: 'add_place', name: 'Gym', task: '', remindOnce: false }], null);
+  assert.equal(next.length, 1);
+  assert.match(notes[0], /couldn't get your location/);
+  assert.deepEqual(Object.keys(placesForSmith([home])[0]).sort(), ['enabled', 'id', 'name', 'remindOnce', 'task']);
 });

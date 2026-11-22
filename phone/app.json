@@ -2,13 +2,20 @@
   "expo": {
     "name": "Smith",
     "slug": "location-reminders",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.artificiallyme.smith"
+      "bundleIdentifier": "com.artificiallyme.smith",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "location",
+          "audio"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -35,7 +42,14 @@
           "motionUsagePermission": false
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Smith listens while you hold the Talk button so you can ask it questions.",
+          "speechRecognitionPermission": "Smith turns what you say into text so it can answer you."
+        }
+      ]
     ],
     "runtimeVersion": {
       "policy": "appVersion"

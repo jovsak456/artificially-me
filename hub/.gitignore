@@ -1,2 +1,4 @@
 node_modules/
 signals.jsonl
+.dev.vars
+.wrangler/

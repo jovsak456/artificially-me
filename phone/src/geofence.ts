@@ -10,6 +10,7 @@ import * as TaskManager from 'expo-task-manager';
 import { planEvent, presenceAt, regionsFor, type GeofenceKind, type Place } from './core';
 import { showReminder } from './notify';
 import { flushOutbox, sendOrQueue } from './signals';
+import { say } from './speech';
 import {
   appendLog,
   loadPlaces,
@@ -47,7 +48,16 @@ export async function handleGeofenceEvent(kind: GeofenceKind, placeId: string): 
   if (plan.placePatch) {
     await savePlaces(places.map((p) => (p.id === placeId ? { ...p, ...plan.placePatch } : p)));
   }
-  if (plan.reminder) await showReminder(plan.reminder);
+  if (plan.reminder) {
+    await showReminder(plan.reminder);
+    if (settings.speakReminders) {
+      try {
+        await say(plan.reminder.spoken, settings);
+      } catch {
+        // The notification already went out; speech is a bonus.
+      }
+    }
+  }
   await flushOutbox(settings);
   if (plan.signal) await sendOrQueue(plan.signal, settings);
   emit();

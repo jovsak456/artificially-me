@@ -10,24 +10,29 @@ Smith grows as a set of small, working pieces. Each step should be usable on its
 
 ## Milestones
 
-### 1. Location skill — *built, pending first iPhone build*
+### 1. Location skill — *built, first iPhone build done*
 - [x] Geofenced arrival reminders and leaving/arrived signals (`phone/`)
 - [x] Hub receives signals, dashboard, per-signal command (`hub/`)
 - [x] Expo project, cloud builds and over-the-air updates configured
-- [ ] Apple Developer membership → App Store Connect API key → register iPhone → first `preview` build
-- [ ] Host the hub somewhere always-on (or send signals to ntfy.sh as a phone-only alternative)
+- [x] Apple Developer membership → App Store Connect API key → register iPhone → first `preview` build
+- [ ] Try it out on the iPhone: places, arrival reminders, test signal
+- [x] Host the hub somewhere always-on (Cloudflare Workers)
 
 ### 2. Smith speaks
-- [ ] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
-- [ ] Pick and tune Smith's voice: calm, warm, measured, American
+- [x] Spoken reminders on the phone using the iPhone's built-in Enhanced/Premium voices (free, on-device)
+- [x] Voice picker with pitch/speed and preview in Settings
+- [ ] Pick and tune Smith's voice on the phone: calm, warm, measured, American
 - [ ] Later: an original designed voice from a voice-design service (e.g. ElevenLabs Voice Design), used by the hub
 
 Voice rule: Smith's voice is **original**. No cloning or imitating a real person's or a character actor's voice.
 
 ### 3. Smith listens and talks back
-- [ ] Push-to-talk in the phone app → speech-to-text
-- [ ] Hub sends the text to a language model with Smith's personality and the available skills as tools
-- [ ] Reply spoken back in Smith's voice
+- [x] Push-to-talk in the phone app → on-device speech-to-text
+- [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
+- [x] Deploy the hub to Cloudflare Workers (free) and connect the app — Smith answers by voice
+- [x] Smith manages place reminders by voice (tools on the hub; the phone applies the changes)
+- [ ] More skills as tools
+- [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free
 
 ### 4. Smith remembers
@@ -44,6 +49,7 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 | Decision | Why |
 |---|---|
 | Expo / React Native for the phone | One codebase, cloud builds and OTA updates — workable without a computer |
-| Zero-dependency Node for the hub | Runs anywhere, nothing to maintain until we need more |
+| Hub as a web-standard handler on Cloudflare Workers (free), also runnable on Node | Always on at no cost; only Claude usage is paid |
+| Claude Sonnet 5.5 at low effort for conversation | User's choice: good answers at roughly $4–6/month |
 | Plain JSON webhooks between parts | Easy to test, and any other service can join in |
 | Develop from the phone with Claude Code | Sessions start ready via the `artificially-me` cloud environment |

@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_SETTINGS,
   EMPTY_STATE,
+  normalizeHubUrl,
+  type ChatTurn,
   type Place,
   type Settings,
   type SignalPayload,
@@ -15,6 +17,7 @@ const KEYS = {
   outbox: 'lr.outbox',
   log: 'lr.log',
   monitoring: 'lr.monitoring',
+  chat: 'lr.chat',
 } as const;
 
 export interface LogEntry {
@@ -39,7 +42,12 @@ export const loadPlaces = () => read<Place[]>(KEYS.places, []);
 export const savePlaces = (p: Place[]) => write(KEYS.places, p);
 
 export async function loadSettings(): Promise<Settings> {
-  return { ...DEFAULT_SETTINGS, ...(await read<Partial<Settings>>(KEYS.settings, {})) };
+  const stored = await read<Partial<Settings> & { webhookUrl?: string }>(KEYS.settings, {});
+  const { webhookUrl, ...rest } = stored;
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...rest };
+  // Before the hub existed, signals went to a "webhook URL"; carry it over.
+  if (!settings.hubUrl && webhookUrl) settings.hubUrl = normalizeHubUrl(webhookUrl);
+  return settings;
 }
 export const saveSettings = (s: Settings) => write(KEYS.settings, s);
 
@@ -63,3 +71,7 @@ export async function appendLog(text: string): Promise<void> {
   await write(KEYS.log, log.slice(0, LOG_MAX));
 }
 export const clearLog = () => write(KEYS.log, []);
+
+const CHAT_KEEP = 40;
+export const loadChat = () => read<ChatTurn[]>(KEYS.chat, []);
+export const saveChat = (turns: ChatTurn[]) => write(KEYS.chat, turns.slice(-CHAT_KEEP));

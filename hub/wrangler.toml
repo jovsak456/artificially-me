@@ -1,0 +1,13 @@
+# Cloudflare Workers config for the Smith hub.
+# Secrets are set in the Cloudflare dashboard (Workers & Pages → smith-hub → Settings → Variables and Secrets):
+#   ANTHROPIC_API_KEY  – Claude API key
+#   SMITH_TOKEN        – passphrase the Smith app sends; pick a long one
+name = "smith-hub"
+main = "src/worker.js"
+account_id = "8233c849cbf63c4b2cb9ae029260f1d1"
+compatibility_date = "2026-11-01"
+keep_vars = true
+
+[[kv_namespaces]]
+binding = "SMITH_KV"
+id = "68fbe587208c462791021ea438f3fed2"
