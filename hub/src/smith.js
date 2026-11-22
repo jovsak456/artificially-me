@@ -62,21 +62,9 @@ export function parseAsk(body) {
 
   const localTime = typeof body.localTime === 'string' ? body.localTime.slice(0, 100) : '';
 
-  const rawPlaces = body.places ?? [];
-  if (!Array.isArray(rawPlaces)) return { error: 'places must be an array' };
-  const places = [];
-  for (const p of rawPlaces.slice(0, MAX_PLACES)) {
-    if (!p || typeof p.id !== 'string' || !p.id || typeof p.name !== 'string') {
-      return { error: 'places need an id and a name' };
-    }
-    places.push({
-      id: p.id.slice(0, 64),
-      name: p.name.slice(0, 100),
-      task: typeof p.task === 'string' ? p.task.slice(0, 500) : '',
-      remindOnce: p.remindOnce === true,
-      paused: p.enabled === false,
-    });
-  }
+  const parsedPlaces = parsePlaces(body.places);
+  if (parsedPlaces.error) return parsedPlaces;
+  const { places } = parsedPlaces;
   const trackingOn = body.trackingOn === true;
   // The phone can mark a question as private: it is answered but never written to the journal.
   const isPrivate = body.private === true;
@@ -93,6 +81,25 @@ export function parseAsk(body) {
 }
 
 const MAX_PLACES = 50;
+
+/** Validate the phone's list of places. Returns { places } or { error }. */
+export function parsePlaces(raw = []) {
+  if (!Array.isArray(raw)) return { error: 'places must be an array' };
+  const places = [];
+  for (const p of raw.slice(0, MAX_PLACES)) {
+    if (!p || typeof p.id !== 'string' || !p.id || typeof p.name !== 'string') {
+      return { error: 'places need an id and a name' };
+    }
+    places.push({
+      id: p.id.slice(0, 64),
+      name: p.name.slice(0, 100),
+      task: typeof p.task === 'string' ? p.task.slice(0, 500) : '',
+      remindOnce: p.remindOnce === true,
+      paused: p.enabled === false,
+    });
+  }
+  return { places };
+}
 
 /** One line per place, for the question's context. */
 export function describePlaces(places, trackingOn) {

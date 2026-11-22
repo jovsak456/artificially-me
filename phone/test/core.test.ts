@@ -241,3 +241,26 @@ test('applyActions without a location skips new places with a note', () => {
   assert.match(notes[0], /couldn't get your location/);
   assert.deepEqual(Object.keys(placesForSmith([home])[0]).sort(), ['enabled', 'id', 'name', 'remindOnce', 'task']);
 });
+
+import { parseClock, formatClock, localDate, shouldAutoPlayBriefing } from '../src/core.ts';
+
+test('briefing time parsing', () => {
+  assert.deepEqual(parseClock('7:30'), { hour: 7, minute: 30 });
+  assert.deepEqual(parseClock(' 19:05 '), { hour: 19, minute: 5 });
+  assert.equal(parseClock('25:00'), null);
+  assert.equal(parseClock('7.30'), null);
+  assert.equal(formatClock({ hour: 7, minute: 5 }), '07:05');
+  assert.equal(localDate(new Date(2026, 0, 9, 23, 59)), '2026-01-09');
+});
+
+test('briefing auto-plays once a day, between the briefing time and noon', () => {
+  const s = { ...DEFAULT_SETTINGS, briefingTime: '07:30' };
+  const at = (h: number, m = 0) => new Date(2026, 10, 22, h, m);
+  assert.equal(shouldAutoPlayBriefing(at(7, 29), s, ''), false);
+  assert.equal(shouldAutoPlayBriefing(at(7, 30), s, ''), true);
+  assert.equal(shouldAutoPlayBriefing(at(9), s, '2026-11-21'), true);
+  assert.equal(shouldAutoPlayBriefing(at(9), s, '2026-11-22'), false);
+  assert.equal(shouldAutoPlayBriefing(at(12), s, ''), false);
+  assert.equal(shouldAutoPlayBriefing(at(9), { ...s, briefingAutoPlay: false }, ''), false);
+  assert.equal(shouldAutoPlayBriefing(at(9), { ...s, briefingEnabled: false }, ''), false);
+});

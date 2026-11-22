@@ -84,6 +84,15 @@ function listStore(getList, putList) {
       if (tz && tz !== current) await putList('timezone', [tz]);
     },
 
+    // --- morning briefing, one per local day
+    async getBriefing(date) {
+      return (await getList('briefing')).find((b) => b.date === date) ?? null;
+    },
+    async saveBriefing(date, text) {
+      const keep = (await getList('briefing')).filter((b) => b.date !== date).slice(-6);
+      await putList('briefing', [...keep, { date, text }]);
+    },
+
     // --- conversation log for the journal
     async logExchange(question, reply, at = new Date().toISOString()) {
       const list = await getList('exchanges');

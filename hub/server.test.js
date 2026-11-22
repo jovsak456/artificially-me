@@ -6,6 +6,7 @@ import { createApp } from './src/app.js';
 import { memoryStore, kvStore } from './src/stores.js';
 import { search, terms, MAX_CORE } from './src/memory.js';
 import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
+import { fetchWeather, todayQuery } from './src/briefing.js';
 import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
@@ -356,4 +357,59 @@ test('journal can be run by hand and needs the token', async () => {
   const app = createApp({ store, token: 't', anthropic: fakeClaude(() => textReply('{}')), log: () => {} });
   assert.equal((await app.handle(req('POST', '/journal/run'))).status, 401);
   assert.deepEqual(await (await app.handle(req('POST', '/journal/run', { token: 't' }))).json(), { skipped: true });
+});
+
+// --- morning briefing -------------------------------------------------------
+
+const openMeteo = (calls) => async (url) => {
+  calls.push(url);
+  return { ok: true, json: async () => ({ daily: { temperature_2m_max: [71.6], temperature_2m_min: [48.2], precipitation_probability_max: [40], weather_code: [61] } }) };
+};
+
+test('briefing is written once per day from profile, journal, plans, reminders and weather', async () => {
+  const store = memoryStore();
+  await store.addMemory('core', 'Name is Josh.');
+  await store.addMemory('note', 'Dentist appointment on Saturday November 22 at 10am.');
+  await store.addMemory('note', 'Likes tacos.');
+  await store.addMemory('journal', 'Went to the gym and planned a dinner with Sam.', '2026-11-21T09:00:00Z');
+  const weatherCalls = [];
+  const claude = fakeClaude((params) => {
+    const c = params.messages[0].content;
+    assert.match(c, /Weather today: light rain, high 72°F, low 48°F, 40% chance of rain\./);
+    assert.match(c, /Name is Josh\./);
+    assert.match(c, /Dentist appointment on Saturday November 22/);
+    assert.match(c, /planned a dinner with Sam/);
+    assert.match(c, /id shop, "Shop", task: "buy milk"/);
+    assert.equal(params.tools, undefined);
+    return textReply('Good morning, Josh. Light rain today, so take an umbrella. Your dentist is at ten.');
+  });
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: openMeteo(weatherCalls) });
+  const body = { localDate: '2026-11-22', localTime: 'Saturday 7:30 AM', latitude: 41.87811, longitude: -87.62979, places, trackingOn: true };
+  const first = await (await app.handle(req('POST', '/briefing', { token: 't', body }))).json();
+  assert.equal(first.cached, false);
+  assert.match(first.text, /umbrella/);
+  assert.match(weatherCalls[0], /latitude=41\.88&longitude=-87\.63/); // rounded for privacy
+  const again = await (await app.handle(req('POST', '/briefing', { token: 't', body }))).json();
+  assert.deepEqual([again.cached, again.text], [true, first.text]);
+  await app.handle(req('POST', '/briefing', { token: 't', body: { ...body, refresh: true } }));
+  assert.equal(claude.calls.length, 2);
+});
+
+test('briefing works without weather, checks input, and needs the token', async () => {
+  const store = memoryStore();
+  const claude = fakeClaude((params) => {
+    assert.match(params.messages[0].content, /Weather: unavailable\./);
+    return textReply('Good morning.');
+  });
+  const failingFetch = async () => { throw new Error('offline'); };
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: failingFetch });
+  assert.equal((await app.handle(req('POST', '/briefing', { body: { localDate: '2026-11-22' } }))).status, 401);
+  assert.equal((await app.handle(req('POST', '/briefing', { token: 't', body: { localDate: 'today' } }))).status, 400);
+  const r = await (await app.handle(req('POST', '/briefing', { token: 't', body: { localDate: '2026-11-22', latitude: 1, longitude: 2 } }))).json();
+  assert.equal(r.text, 'Good morning.');
+  assert.equal(await fetchWeather({}, failingFetch), '');
+});
+
+test('todayQuery names the day several ways', () => {
+  assert.equal(todayQuery('2026-11-22'), 'Sunday November 22 2026-11-22 today tomorrow');
 });

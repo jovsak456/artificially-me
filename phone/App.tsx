@@ -29,6 +29,7 @@ import {
   PITCH_RANGE,
   RATE_RANGE,
   clampVoice,
+  parseClock,
   applyActions,
   type Place,
   type Settings,
@@ -42,7 +43,8 @@ import {
   startMonitoring,
   stopMonitoring,
 } from './src/geofence';
-import { ensureNotificationPermission } from './src/notify';
+import { ensureNotificationPermission, scheduleBriefing } from './src/notify';
+import { Briefing } from './src/Briefing';
 import { flushOutbox, postSignal } from './src/signals';
 import { listVoices, say, stopSpeaking } from './src/speech';
 import { Talk } from './src/Talk';
@@ -112,6 +114,7 @@ function Main() {
         } catch {}
       }
       await flushOutbox(s);
+      await scheduleBriefing(s).catch(() => {});
       await reload();
     })();
     const sub = AppState.addEventListener('change', async (st) => {
@@ -242,6 +245,8 @@ function Main() {
         onSave={async (s) => {
           await saveSettings(s);
           setSettings(s);
+          if (s.briefingEnabled) await ensureNotificationPermission();
+          await scheduleBriefing(s).catch(() => {});
           await flushOutbox(s);
           await reload();
           setView({ kind: 'home' });
@@ -261,6 +266,8 @@ function Main() {
           <Text style={styles.link}>Settings</Text>
         </Pressable>
       </View>
+
+      <Briefing settings={settings} places={places} trackingOn={monitoring} />
 
       <Talk
         settings={settings}
@@ -481,6 +488,10 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
   const validate = () => {
     const err = validateHubUrl(s.hubUrl);
     if (err) Alert.alert('Invalid hub address', err);
+    if (!err && !parseClock(s.briefingTime)) {
+      Alert.alert('Invalid briefing time', 'Use 24-hour time like 07:30 or 18:45.');
+      return false;
+    }
     return !err;
   };
 
@@ -548,6 +559,25 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
       <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 12 }]} onPress={() => preview()}>
         <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
       </Pressable>
+
+      <Text style={[styles.h2, { marginTop: 24 }]}>Morning briefing</Text>
+      <Toggle label="Daily briefing" value={s.briefingEnabled} onChange={(v) => set({ briefingEnabled: v })} />
+      <Field label="Time (24-hour, e.g. 07:30)">
+        <TextInput
+          style={styles.input}
+          value={s.briefingTime}
+          onChangeText={(briefingTime) => set({ briefingTime })}
+          placeholder="07:30"
+          keyboardType="numbers-and-punctuation"
+          editable={s.briefingEnabled}
+        />
+      </Field>
+      <Toggle
+        label="Read it aloud when I first open Smith that morning"
+        value={s.briefingAutoPlay}
+        onChange={(v) => set({ briefingAutoPlay: v })}
+        disabled={!s.briefingEnabled}
+      />
 
       <Text style={[styles.h2, { marginTop: 24 }]}>Smith hub</Text>
       <Text style={styles.muted}>
