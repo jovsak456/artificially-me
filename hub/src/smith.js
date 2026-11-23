@@ -46,7 +46,11 @@ Calendar:
 - Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
 - You can't change or delete existing events yet; if asked, say so.
 
-You cannot yet look things up online or see their email; if asked, say that this is coming later.`;
+Looking things up:
+- You can search the web with web_search. Use it when the answer depends on current or local information you can't know reliably: news, opening hours, prices, weather beyond today, sports, events, facts you're unsure of. Don't search for things you already know well or for small talk.
+- Keep it to what's needed (usually one search). Summarise the answer in a sentence or two for speaking: no links, no source lists, no reading out web pages. Mention the source by name only if it matters ("according to the city's website…").
+
+You cannot see their email yet; if asked, say that this is coming later.`;
 
 const MAX_TEXT = 2000;
 const MAX_HISTORY = 20;
@@ -142,6 +146,9 @@ const strictObject = (properties) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 });
+
+/** Claude's own web search, run on Anthropic's side. Capped per question to keep cost predictable. */
+export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max_uses: 3 };
 
 export const TOOLS = [
   {
@@ -332,7 +339,7 @@ export function buildRequest({ text, history, localTime, places = [], trackingOn
   return {
     model: MODEL,
     max_tokens: 16000,
-    tools: TOOLS,
+    tools: [...TOOLS, WEB_SEARCH],
     // Chat answers don't need deep reasoning; low effort keeps replies quick and cheap.
     output_config: { effort: 'low' },
     // If a safety classifier declines, let the API retry on a suitable fallback model automatically.
@@ -388,6 +395,11 @@ export async function runAsk(anthropic, parsed, store) {
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     response = await anthropic.beta.messages.create({ ...first, messages });
+    if (response.stop_reason === 'pause_turn') {
+      // A long web search paused on Anthropic's side: send the turn back unchanged and it resumes.
+      messages.push({ role: 'assistant', content: response.content });
+      continue;
+    }
     if (response.stop_reason !== 'tool_use') break;
     // Pass the assistant turn back unchanged (it may hold thinking blocks), then the results.
     messages.push({ role: 'assistant', content: response.content });
@@ -408,6 +420,7 @@ export async function runAsk(anthropic, parsed, store) {
     messages.push({ role: 'user', content: results });
   }
   let reply = replyFrom(response);
+  if (response.stop_reason === 'pause_turn') reply = "That's taking longer to look up than it should. Try asking again in a moment.";
   if (response.stop_reason === 'tool_use') reply = actions.length ? 'Done.' : "Sorry, I got tangled up there. Could you say that again?";
   return { reply, actions, model: response.model };
 }

@@ -123,12 +123,14 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Smith app\)\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_place_at', 'set_place_text', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
+  assert.deepEqual(p.tools.filter((t) => !t.type).map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_place_at', 'set_place_text', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
   // Prompt + core profile are cached; nothing per-question in the system blocks.
   assert.equal(p.system.length, 2);
   assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
   assert.match(p.system[1].text, /^Core profile/);
-  assert.ok(p.tools.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
+  const own = p.tools.filter((t) => t.type === undefined);
+  assert.ok(own.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
+  assert.deepEqual(p.tools.at(-1), { type: 'web_search_20260209', name: 'web_search', max_uses: 3 });
   assert.equal('tool_choice' in p, false);
   assert.doesNotMatch(JSON.stringify(p.system), /November 21|7:42/); // stays stable so it can be cached
 });
@@ -516,4 +518,26 @@ test('add_place_at sends a map search to the phone', () => {
   assert.deepEqual(out.action, { type: 'add_place', name: 'Shop', task: 'buy batteries', remindOnce: true, query: 'Target on Main Street' });
   assert.equal(copy.length, 1);
   assert.ok(toolToAction('add_place_at', { name: 'Shop', search: '', task: '', remind_once: false }, copy).error);
+});
+
+// --- web search -------------------------------------------------------------
+
+test('a paused web search is resumed by sending the turn back unchanged', async () => {
+  let n = 0;
+  const searching = [
+    { type: 'server_tool_use', id: 'srv1', name: 'web_search', input: { query: 'library hours' } },
+  ];
+  const claude = fakeClaude((params) => {
+    n++;
+    if (n === 1) return { model: MODEL, stop_reason: 'pause_turn', content: searching };
+    assert.deepEqual(params.messages.at(-1), { role: 'assistant', content: searching });
+    return { model: MODEL, stop_reason: 'end_turn', content: [
+      { type: 'web_search_tool_result', tool_use_id: 'srv1', content: [] },
+      { type: 'text', text: 'The library is open until 8 tonight.' },
+    ] };
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'when does the library close?' } }))).json();
+  assert.equal(r.reply, 'The library is open until 8 tonight.');
+  assert.equal(n, 2);
 });
