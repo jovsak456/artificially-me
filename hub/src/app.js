@@ -114,7 +114,7 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
   return {
     async handle(request) {
       const url = new URL(request.url);
-      if (DIAG_ROUTES.has(url.pathname) && request.method !== 'OPTIONS') {
+      if (DIAG_ROUTES.has(url.pathname) && request.method !== 'OPTIONS' && !url.searchParams.get('check')) {
         const started = Date.now();
         const textLength = (url.searchParams.get('text') ?? '').length || undefined;
         const response = await this.route(request, url);
@@ -187,22 +187,36 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           // Smith's words as audio in the chosen voice. GET so the phone's audio player can stream it.
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           if (!tts) return json(503, { error: 'no_voice' });
+          // The free daily voice allowance, once used up, stays used up until midnight UTC.
+          const pausedUntil = await store.getVoicePausedUntil();
+          const paused = pausedUntil && Date.now() < Date.parse(pausedUntil);
+          // ?check=1: a cheap "is the voice available?" for the phone, before it starts playing.
+          if (url.searchParams.get('check')) return paused ? json(503, { error: 'voice_unavailable', until: pausedUntil }) : new Response(null, { status: 204 });
+          if (paused) return json(503, { error: 'voice_unavailable', detail: 'daily allowance used', until: pausedUntil });
           const text = (url.searchParams.get('text') ?? '').trim();
           const voice = url.searchParams.get('voice') || DEFAULT_VOICE;
           if (!text) return json(400, { error: 'text is required' });
           if (text.length > MAX_SPEAK_TEXT) return json(400, { error: `text is longer than ${MAX_SPEAK_TEXT} characters` });
           if (!VOICES.includes(voice)) return json(400, { error: 'unknown voice' });
+          const usedUp = async () => {
+            const midnight = new Date();
+            midnight.setUTCHours(24, 0, 0, 0);
+            await store.setVoicePausedUntil(midnight.toISOString());
+          };
           try {
             const audio = await tts(text, voice);
             if (!audio.ok) {
               log(`speak failed: ${audio.status}`);
+              if (audio.status === 429) await usedUp();
               return json(503, { error: 'voice_unavailable', detail: `upstream ${audio.status}` });
             }
             return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' } });
           } catch (e) {
             // e.g. the free daily allowance is used up: the phone falls back to its own voice.
-            log(`speak failed: ${e?.message ?? e}`);
-            return json(503, { error: 'voice_unavailable', detail: String(e?.message ?? e).slice(0, 160) });
+            const message = String(e?.message ?? e);
+            log(`speak failed: ${message}`);
+            if (/429|limit|exceeded|neurons|quota/i.test(message)) await usedUp();
+            return json(503, { error: 'voice_unavailable', detail: message.slice(0, 160) });
           }
         }
         case 'POST /briefing': {

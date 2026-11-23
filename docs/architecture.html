@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <main>
 <h1>Smith: how it fits together</h1>
 <p>The map of Smith: every part, how they connect, and how each feature flows.</p>
-<p class="updated">Last updated: 2026-11-23 (push notifications, follow-ups from texts, morning briefing diagnostics).</p>
+<p class="updated">Last updated: 2026-11-23 (project map added; voice falls back instantly when Cloudflare's free daily voice allowance is used up).</p>
 <h2><span class="n">1</span>The parts and how they connect</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
   subgraph PHONE["📱 iPhone: Smith app (Expo / React Native)"]
@@ -115,9 +115,14 @@ a { color: var(--accent); }
   C--&gt;&gt;Hub: spoken answer
   Hub--&gt;&gt;App: reply + actions
   App-&gt;&gt;App: apply actions (places, calendar, Contacts lookup, map search)
-  App-&gt;&gt;Hub: /speak reply
-  Hub-&gt;&gt;V: text → MP3 (Neptune)
-  V--&gt;&gt;App: audio (iPhone voice if it doesn't start in 10 s)</pre></div>
+  App-&gt;&gt;Hub: /speak?check=1 (voice available today?)
+  alt available
+    App-&gt;&gt;Hub: /speak reply
+    Hub-&gt;&gt;V: text → MP3 (Neptune)
+    V--&gt;&gt;App: audio (iPhone voice if no sound within 8–20 s)
+  else free daily allowance used up (until midnight UTC)
+    App-&gt;&gt;App: iPhone voice straight away
+  end</pre></div>
 <p>Smith's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).</p>
 <h2><span class="n">3</span>Arriving at or leaving a place</h2>
 <div class="diagram"><pre class="mermaid">flowchart TD
@@ -179,5 +184,5 @@ a { color: var(--accent); }
 <h2>Where data lives</h2>
 <div class="table"><table><thead><tr><th>Data</th><th>Where</th><th>Kept</th></tr></thead><tbody><tr><td>Places, settings, activity, chat turns</td><td>iPhone app storage</td><td>On the phone</td></tr><tr><td>Calendar, contacts</td><td>iPhone</td><td>Read when needed, never stored on the hub</td></tr><tr><td>Memory (profile, notes, journal)</td><td>Cloudflare KV</td><td>Until deleted (≤5,000)</td></tr><tr><td>Texts with Sam, items from texts</td><td>Cloudflare KV</td><td>Last 1,000 messages; open items + last 100 closed</td></tr><tr><td>Signals, briefing, diagnostics</td><td>Cloudflare KV</td><td>Last 200 / 7 days / 40</td></tr><tr><td>Secrets (Claude key, passphrase)</td><td>Cloudflare dashboard</td><td>Never in code or chat</td></tr></tbody></table></div>
 <h2>Running costs</h2>
-<div class="table"><table><thead><tr><th>What</th><th>Cost</th></tr></thead><tbody><tr><td>Cloudflare Workers, KV, crons, Workers AI voice</td><td>Free plan (voice falls back to the iPhone voice past the daily allowance)</td></tr><tr><td>Expo builds, updates, push</td><td>Free</td></tr><tr><td>Open-Meteo weather</td><td>Free</td></tr><tr><td>Claude Sonnet 5.5</td><td>Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search</td></tr><tr><td>Apple Developer Program</td><td>$99/year</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>What</th><th>Cost</th></tr></thead><tbody><tr><td>Cloudflare Workers, KV, crons, Workers AI voice</td><td>Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Smith uses the iPhone voice</td></tr><tr><td>Expo builds, updates, push</td><td>Free</td></tr><tr><td>Open-Meteo weather</td><td>Free</td></tr><tr><td>Claude Sonnet 5.5</td><td>Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search</td></tr><tr><td>Apple Developer Program</td><td>$99/year</td></tr></tbody></table></div>
 </main>

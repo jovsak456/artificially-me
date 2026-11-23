@@ -2,7 +2,7 @@
 
 The map of Smith: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-23 (push notifications, follow-ups from texts, morning briefing diagnostics)._
+_Last updated: 2026-11-23 (project map added; voice falls back instantly when Cloudflare's free daily voice allowance is used up)._
 
 ## 1. The parts and how they connect
 
@@ -89,9 +89,14 @@ sequenceDiagram
   C-->>Hub: spoken answer
   Hub-->>App: reply + actions
   App->>App: apply actions (places, calendar, Contacts lookup, map search)
-  App->>Hub: /speak reply
-  Hub->>V: text → MP3 (Neptune)
-  V-->>App: audio (iPhone voice if it doesn't start in 10 s)
+  App->>Hub: /speak?check=1 (voice available today?)
+  alt available
+    App->>Hub: /speak reply
+    Hub->>V: text → MP3 (Neptune)
+    V-->>App: audio (iPhone voice if no sound within 8–20 s)
+  else free daily allowance used up (until midnight UTC)
+    App->>App: iPhone voice straight away
+  end
 ```
 
 Smith's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).
@@ -203,7 +208,7 @@ All except `/`, `/health` and `/diag` need the hub passphrase.
 
 | What | Cost |
 |---|---|
-| Cloudflare Workers, KV, crons, Workers AI voice | Free plan (voice falls back to the iPhone voice past the daily allowance) |
+| Cloudflare Workers, KV, crons, Workers AI voice | Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Smith uses the iPhone voice |
 | Expo builds, updates, push | Free |
 | Open-Meteo weather | Free |
 | Claude Sonnet 5.5 | Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search |

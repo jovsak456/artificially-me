@@ -1,6 +1,6 @@
 import * as Speech from 'expo-speech';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
-import { PITCH_RANGE, RATE_RANGE, clampVoice, rankVoices, speakUrl, type Settings, type VoiceOption } from './core';
+import { PITCH_RANGE, RATE_RANGE, clampVoice, hubEndpoint, rankVoices, speakUrl, type Settings, type VoiceOption } from './core';
 
 /** Longest we keep a background task alive waiting for Smith to finish talking. */
 const MAX_SPEAK_MS = 20_000;
@@ -26,8 +26,9 @@ export async function say(text: string, settings: Settings): Promise<void> {
   return sayOnDevice(text, settings);
 }
 
-/** How long to wait for the hub's audio to start before using the iPhone voice instead. */
-const CLOUD_START_MS = 10_000;
+/** How long to wait for the hub's audio to start before using the iPhone voice instead:
+ *  longer text (a briefing) takes the voice service longer to produce. */
+const cloudStartMs = (text: string) => Math.min(20_000, 8_000 + Math.ceil(text.length / 200) * 1_000);
 /** Longest a single cloud utterance may play (a briefing is under a minute). */
 const CLOUD_MAX_MS = 150_000;
 
@@ -54,6 +55,9 @@ async function playCloudVoice(text: string, settings: Settings): Promise<boolean
   }
   const headers: Record<string, string> = {};
   if (settings.authToken.trim()) headers.Authorization = `Bearer ${settings.authToken.trim()}`;
+  // Ask the hub first (cheap): when the free daily voice allowance is used up, go straight
+  // to the iPhone voice instead of waiting on audio that will never come.
+  if (!(await cloudVoiceAvailable(settings, headers))) return false;
 
   return new Promise((resolve) => {
     let player: AudioPlayer;
@@ -83,15 +87,34 @@ async function playCloudVoice(text: string, settings: Settings): Promise<boolean
     };
     stopCurrent = () => finish(true);
     const sub = player.addListener('playbackStatusUpdate', (status) => {
-      if (status.playing) started = true;
+      // Only count it as started once sound is actually coming out ("playing" can be true
+      // while the audio is still loading, or never arrives).
+      if (status.isLoaded && status.currentTime > 0) started = true;
       if (status.didJustFinish) finish(true);
     });
     const startTimer = setTimeout(() => {
       if (!started) finish(false);
-    }, CLOUD_START_MS);
+    }, cloudStartMs(text));
     const maxTimer = setTimeout(() => finish(true), CLOUD_MAX_MS);
     player.play();
   });
+}
+
+const CHECK_TIMEOUT_MS = 3000;
+
+async function cloudVoiceAvailable(settings: Settings, headers: Record<string, string>): Promise<boolean> {
+  const base = hubEndpoint(settings, '/speak');
+  if (!base) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${base}?check=1`, { headers, signal: controller.signal });
+    return res.status === 204;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The iPhone's own voice (offline fallback, and when no cloud voice is chosen). */
