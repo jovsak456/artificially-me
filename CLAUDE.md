@@ -34,6 +34,10 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 ## Cost
 The user wants Smith cheap: hosting on free tiers, on-device speech. Ask before adding anything with a running cost.
 
+## Git and pull requests
+- Work on the session's `claude/...` branch. Open a pull request only when a feature is finished, and tell the user to merge it.
+- The user merges quickly, sometimes before later commits land. Before saying "merge PR #N", check it's still open and contains everything (`git fetch origin master && git log origin/master..HEAD`). If it's already merged and the branch has more commits, open a new PR. Never force-push or reset the branch.
+
 ## Rules
 - Smith's voice must be original: never clone or imitate a real person's or actor's voice.
 - Never ask the user to paste tokens or passwords into chat; use the secure credential form.
