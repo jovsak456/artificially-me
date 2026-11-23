@@ -22,6 +22,7 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - Auth: the Expo token is injected by the network proxy for `api.expo.dev`. Run eas with a placeholder: `EXPO_TOKEN=proxy-injected npx eas-cli@latest <command>`. The token is a robot user with the Developer role.
 - `eas.json` profiles: `preview` (internal iPhone build, channel `preview`), `production`.
 - JS-only changes → `EXPO_TOKEN=proxy-injected npx eas-cli@latest update --channel preview --environment preview --platform ios --message "..." --non-interactive`. The user gets it by closing and reopening Smith (sometimes twice). New native modules or app.json plugin changes → new build, and bump `expo.version` in app.json first (runtimeVersion follows the app version, which keeps updates from reaching builds that lack the native code).
+- Push: APNs key F2W97WNVCR is stored on Expo and linked to the app's iOS credentials (done through Expo's GraphQL API, because `eas credentials` insists on an Apple ID login). Push tokens are registered via `getExpoPushTokenAsync`.
 - iOS signing credentials (distribution cert + ad hoc profile for the user's iPhone) are stored on Expo; plain `eas build --platform ios --profile preview --non-interactive` works. The ASC API key file was deleted after setup; adding a new device needs a fresh key from the user (`EXPO_ASC_*` env vars) and `--refresh-ad-hoc-provisioning-profile`.
 
 ## Cloudflare (hub deployment)
