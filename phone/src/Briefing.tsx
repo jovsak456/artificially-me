@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { localDate, shouldAutoPlayBriefing, type Place, type Settings } from './core';
 import { fetchBriefing } from './briefing';
 import { say, stopSpeaking } from './speech';
-import { loadBriefingPlayed, saveBriefingPlayed } from './storage';
+import { appendLog, loadBriefingPlayed, saveBriefingPlayed } from './storage';
 
 /** Morning briefing card: plays automatically once each morning, or on demand. */
 export function Briefing({ settings, places, trackingOn }: { settings: Settings; places: Place[]; trackingOn: boolean }) {
@@ -20,10 +20,16 @@ export function Briefing({ settings, places, trackingOn }: { settings: Settings;
       const result = await fetchBriefing(settings, places, trackingOn, refresh);
       setText(result.text);
       setBusy(false);
-      busyRef.current = false;
-      if (result.ok) await saveBriefingPlayed(localDate(new Date()));
+      if (!result.ok) await appendLog(`Morning briefing didn't load: ${result.text}`);
       await stopSpeaking();
-      void say(result.text, settings);
+      // Count today's briefing as played only once it has actually been spoken, so an
+      // interrupted or failed one plays again next time Smith opens.
+      await say(result.text, settings);
+      busyRef.current = false;
+      if (result.ok) {
+        await saveBriefingPlayed(localDate(new Date()));
+        await appendLog('Played your morning briefing');
+      }
     },
     [settings, places, trackingOn],
   );
@@ -37,14 +43,22 @@ export function Briefing({ settings, places, trackingOn }: { settings: Settings;
     const appSub = AppState.addEventListener('change', (s) => {
       if (s === 'active') void maybeAutoPlay();
     });
-    const tapSub = Notifications.addNotificationResponseReceivedListener((r) => {
-      if (r.notification.request.content.data?.briefing) void play();
-    });
     return () => {
       appSub.remove();
-      tapSub.remove();
     };
   }, [settings, play]);
+
+  // Tapping the morning notification plays the briefing, including when the tap opened Smith
+  // from closed (the hook also reports that launch tap; the ref stops repeats).
+  const lastTap = Notifications.useLastNotificationResponse();
+  const handledTap = useRef('');
+  useEffect(() => {
+    if (!lastTap?.notification.request.content.data?.briefing) return;
+    const id = lastTap.notification.request.identifier + lastTap.notification.date;
+    if (handledTap.current === id) return;
+    handledTap.current = id;
+    void play();
+  }, [lastTap, play]);
 
   if (!settings.briefingEnabled) return null;
 
