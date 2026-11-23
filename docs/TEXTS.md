@@ -5,8 +5,12 @@ Smith can keep track of what one person (e.g. your wife) asks you in texts, and 
 ## How it works
 
 1. Her messages (and, from the Mac, your replies) reach your Smith hub.
-2. For each new batch, Smith (Claude Sonnet 5.5) updates a list of **open requests**: "Pick up milk" (at the Shop), "Call the plumber" (tomorrow 9:00). Requests are closed when your replies or hers show they're handled.
-3. Your iPhone shows them on Smith's home screen ("From Sam"), reminds you when you arrive at the place, notifies you at the due time, and Smith mentions them in conversation and the morning briefing. Tick one off on the home screen, or tell Smith "I got the milk".
+2. For each new batch, Smith (Claude Sonnet 5.5) keeps a list of everything you shouldn't miss, with exact times and places:
+   - **To do**: "Pick up milk" (at the Shop), "Call the plumber" (tomorrow 9:00);
+   - **Plans**: "Dinner at Mom's", Saturday 6:30 PM, Mom's house; you're reminded ahead of time (30 minutes, or more when travel is involved);
+   - **Notes**: "School is closed Monday".
+   When she changes a time or place, the same item is updated and you get a "Changed" alert. Items close when your replies or hers show they're handled.
+3. Your iPhone shows them on Smith's home screen ("From Sam", soonest first, with 🕒 time and 📍 place). New items and changes are pushed at once; plans are pushed ahead of time and tasks at their time; tasks tied to a place remind you when you arrive. Plans have **+ Add to calendar**. Smith mentions them in conversation and reads today's plans in the morning briefing. Tick one off on the home screen, or tell Smith "I got the milk".
 
 Messages and requests are kept on your hub only (last 1,000 messages). Cost: one small Claude request per batch of new messages.
 
@@ -41,6 +45,5 @@ then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes 
 
 ## Limits
 
-- Timed reminders are scheduled when Smith on the iPhone checks in with the hub (when you open it, or after you talk to Smith). A request that arrives while the app stays closed shows up next time you open it; instant push notifications are a later step.
 - Only 1-to-1 conversations (no group chats).
 - It's her words being analysed; worth letting her know.

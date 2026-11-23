@@ -390,3 +390,18 @@ test('follow-ups from texts: parsed, due times local, their places watched for a
   assert.deepEqual([r.length, r[0].notifyOnEnter, r[0].notifyOnExit], [1, true, false]);
   assert.equal(regionsFor([{ ...plainShop, enabled: false }], followupPlaceIds(f)).length, 0);
 });
+
+import { followupRemindAt, followupEvent } from '../src/core.ts';
+
+test('items from texts: kinds, plan lead times and calendar events', () => {
+  const [plan, info] = parseFollowups([
+    { id: 'f2', kind: 'plan', text: "Dinner at Mom's", from: 'Sam', due: '2026-11-28T18:30', where: "Mom's house", placeId: '', remindBefore: 60 },
+    { id: 'f3', kind: 'weird', text: 'School closed Monday', from: 'Sam', due: '', placeId: '', remindBefore: -5 },
+  ]);
+  assert.deepEqual([plan.kind, info.kind, info.remindBefore], ['plan', 'task', 0]);
+  const at = followupRemindAt(plan)!;
+  assert.deepEqual([at.getHours(), at.getMinutes()], [17, 30]);
+  assert.deepEqual(followupEvent(plan), { type: 'add_event', title: "Dinner at Mom's", start: '2026-11-28T18:30', durationMinutes: 60, allDay: false, location: "Mom's house" });
+  assert.equal(followupEvent(info), null);
+  assert.equal(followupTitle(plan), 'Plan with Sam');
+});

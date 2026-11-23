@@ -48,7 +48,8 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 ### 5. More skills
 - [x] Web search (Claude's web_search tool, max 3 per question)
 - [x] Requests from texts with one person: iPhone Shortcuts automation and/or Mac sync → hub keeps open follow-ups (time/place) → phone reminds; see docs/TEXTS.md
-- [ ] Push notifications from the hub: code done (Expo push, new requests pushed at once, due ones by a 5-minute cron); waiting on the APNs key and build 1.6.0
+- [x] Push notifications from the hub (Expo push; APNs key on Expo): new items and changes at once, due ones by a 5-minute cron
+- [x] Don't miss times and places from texts: tasks, plans and notes with exact time/place; changes update in place; plans reminded ahead; add plans to the calendar
 - [x] Morning briefing: daily notification, spoken summary (weather from Open-Meteo, reminders, plans in memory, yesterday's journal), cached per day
 - [x] Calendar: the iPhone's calendars (next 7 days) with each question and in the briefing; Smith adds events on request
 - [x] Texts on arrival/leaving: notification → Messages with the text ready (Apple requires the user to tap Send); set up by voice or in the place editor, recipient looked up in Contacts
