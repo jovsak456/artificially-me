@@ -8,6 +8,7 @@ import { search, terms, MAX_CORE } from './src/memory.js';
 import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
 import { fetchWeather, todayQuery } from './src/briefing.js';
 import { describeCalendar, eventsOn, calendarToolToAction } from './src/calendar.js';
+import { mergeMessages, applyFollowupUpdates, parseIngest, FOLLOWUP_SCHEMA } from './src/messages.js';
 import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
@@ -123,12 +124,14 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Smith app\)\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'set_place_text', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
+  assert.deepEqual(p.tools.filter((t) => !t.type).map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_place_at', 'set_place_text', 'complete_followup', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
   // Prompt + core profile are cached; nothing per-question in the system blocks.
   assert.equal(p.system.length, 2);
   assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
   assert.match(p.system[1].text, /^Core profile/);
-  assert.ok(p.tools.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
+  const own = p.tools.filter((t) => t.type === undefined);
+  assert.ok(own.every((t) => t.strict === true && t.input_schema.additionalProperties === false));
+  assert.deepEqual(p.tools.at(-1), { type: 'web_search_20260209', name: 'web_search', max_uses: 3 });
   assert.equal('tool_choice' in p, false);
   assert.doesNotMatch(JSON.stringify(p.system), /November 21|7:42/); // stays stable so it can be cached
 });
@@ -508,4 +511,135 @@ test('Smith sets up a text on arrival; the phone gets an action and later report
 
   const parsed = parseAsk({ text: 'hi', places: [{ id: 'office', name: 'Office', text: { when: 'leave', to: 'Sam Smith', message: 'On my way' } }] });
   assert.match(buildRequest(parsed).messages.at(-1).content, /texts Sam Smith "On my way" when leaving/);
+});
+
+test('add_place_at sends a map search to the phone', () => {
+  const copy = [];
+  const out = toolToAction('add_place_at', { name: 'Shop', search: 'Target on Main Street', task: 'buy batteries', remind_once: true }, copy);
+  assert.deepEqual(out.action, { type: 'add_place', name: 'Shop', task: 'buy batteries', remindOnce: true, query: 'Target on Main Street' });
+  assert.equal(copy.length, 1);
+  assert.ok(toolToAction('add_place_at', { name: 'Shop', search: '', task: '', remind_once: false }, copy).error);
+});
+
+// --- web search -------------------------------------------------------------
+
+test('a paused web search is resumed by sending the turn back unchanged', async () => {
+  let n = 0;
+  const searching = [
+    { type: 'server_tool_use', id: 'srv1', name: 'web_search', input: { query: 'library hours' } },
+  ];
+  const claude = fakeClaude((params) => {
+    n++;
+    if (n === 1) return { model: MODEL, stop_reason: 'pause_turn', content: searching };
+    assert.deepEqual(params.messages.at(-1), { role: 'assistant', content: searching });
+    return { model: MODEL, stop_reason: 'end_turn', content: [
+      { type: 'web_search_tool_result', tool_use_id: 'srv1', content: [] },
+      { type: 'text', text: 'The library is open until 8 tonight.' },
+    ] };
+  });
+  const app = createApp({ store: memoryStore(), anthropic: claude, log: () => {} });
+  const r = await (await app.handle(req('POST', '/ask', { body: { text: 'when does the library close?' } }))).json();
+  assert.equal(r.reply, 'The library is open until 8 tonight.');
+  assert.equal(n, 2);
+});
+
+// --- requests from texts ----------------------------------------------------
+
+test('messages from the Mac and the iPhone shortcut are merged without duplicates', () => {
+  const fromShortcut = { id: '', from: 'them', text: 'Can you grab milk?', at: '2026-11-23T17:00:30.000Z' };
+  let { conversation, added } = mergeMessages([], [fromShortcut]);
+  assert.equal(added.length, 1);
+  // The Mac later sends the same message with its id and exact time.
+  ({ conversation, added } = mergeMessages(conversation, [
+    { id: 'guid-1', from: 'them', text: 'can you grab  milk?', at: '2026-11-23T17:00:00.000Z' },
+    { id: 'guid-2', from: 'me', text: 'Sure', at: '2026-11-23T17:01:00.000Z' },
+  ]));
+  assert.equal(added.length, 1);
+  assert.deepEqual(conversation.map((m) => [m.id, m.from]), [['guid-1', 'them'], ['guid-2', 'me']]);
+  ({ added } = mergeMessages(conversation, [{ id: 'guid-2', from: 'me', text: 'Sure', at: '2026-11-23T17:01:00.000Z' }]));
+  assert.equal(added.length, 0);
+  assert.deepEqual(parseIngest({ messages: [{ from: 'her', text: 'x' }, { from: 'them', text: ' ' }, { from: 'me', text: 'ok' }] }).messages.length, 1);
+});
+
+test('follow-ups: added with due time and place, closed by updates, no duplicates', () => {
+  const now = new Date('2026-11-23T18:00:00Z');
+  const places = [{ id: 'shop', name: 'Shop' }];
+  let { followups, changed } = applyFollowupUpdates([], [
+    { action: 'add', id: '', text: 'Pick up milk', due: '', place_id: 'shop' },
+    { action: 'add', id: '', text: 'Call the plumber', due: '2026-11-24T09:00', place_id: 'nowhere' },
+    { action: 'add', id: '', text: 'pick up milk', due: '', place_id: '' },
+    { action: 'add', id: '', text: 'Bad due', due: 'tomorrow', place_id: '' },
+  ], { places, contact: 'Sam', now });
+  assert.equal(changed, 3);
+  assert.deepEqual(followups.map((f) => [f.id, f.text, f.due, f.placeId, f.from]), [
+    ['f1', 'Pick up milk', '', 'shop', 'Sam'],
+    ['f2', 'Call the plumber', '2026-11-24T09:00', '', 'Sam'],
+    ['f3', 'Bad due', '', '', 'Sam'],
+  ]);
+  ({ followups, changed } = applyFollowupUpdates(followups, [{ action: 'done', id: 'f1', text: '', due: '', place_id: '' }, { action: 'drop', id: 'f9', text: '', due: '', place_id: '' }], { places, contact: 'Sam', now }));
+  assert.equal(changed, 1);
+  assert.equal(followups.find((f) => f.id === 'f1').status, 'done');
+  // Ids keep counting up after closing.
+  ({ followups } = applyFollowupUpdates(followups, [{ action: 'add', id: '', text: 'Book dinner', due: '', place_id: '' }], { places, contact: 'Sam', now }));
+  assert.equal(followups.at(-1).id, 'f4');
+});
+
+test('texts flow: ingest asks Claude, the phone syncs follow-ups, Smith sees and completes them', async () => {
+  const store = memoryStore();
+  const app0 = createApp({ store, token: 't', log: () => {} });
+  // The phone shares its places first.
+  const sync0 = await (await app0.handle(req('POST', '/sync', { token: 't', body: { places: [{ id: 'shop', name: 'Shop' }] } }))).json();
+  assert.deepEqual(sync0.followups, []);
+
+  const claude = fakeClaude((params) => {
+    if (params.output_config?.format) {
+      assert.deepEqual(params.output_config.format.schema, FOLLOWUP_SCHEMA);
+      const c = params.messages[0].content;
+      assert.match(c, /Sam: Can you get milk on your way home\?/);
+      assert.match(c, /id shop: Shop/);
+      return textReply(JSON.stringify({ updates: [{ action: 'add', id: '', text: 'Pick up milk', due: '', place_id: 'shop' }] }));
+    }
+    const last = params.messages.at(-1);
+    if (typeof last.content === 'string') {
+      assert.match(last.content, /Open requests from texts:\n- \[f1\] Pick up milk \(from Sam\), at Shop/);
+      return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('d', 'complete_followup', { followup_id: 'f1', status: 'done' })] };
+    }
+    assert.equal(last.content[0].content, 'Marked "Pick up milk" as done.');
+    return textReply('Great, I ticked that off.');
+  });
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {} });
+  const ingest = await (await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', messages: [{ from: 'them', text: 'Can you get milk on your way home?', at: '2026-11-23T17:00:00Z' }] } }))).json();
+  assert.deepEqual([ingest.added, ingest.changed, ingest.followups.length], [1, 1, 1]);
+  // Same batch again (e.g. the Mac re-sending): nothing new, no Claude call.
+  const again = await (await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', messages: [{ from: 'them', text: 'Can you get milk on your way home?', at: '2026-11-23T17:02:00Z' }] } }))).json();
+  assert.equal(again.added, 0);
+  assert.equal(claude.calls.length, 1);
+
+  const sync = await (await app.handle(req('POST', '/sync', { token: 't', body: { places: [] } }))).json();
+  assert.deepEqual([sync.contact, sync.followups[0].placeId], ['Sam', 'shop']);
+
+  const r = await (await app.handle(req('POST', '/ask', { token: 't', body: { text: 'I got the milk' } }))).json();
+  assert.equal(r.reply, 'Great, I ticked that off.');
+  assert.deepEqual((await (await app.handle(req('POST', '/sync', { token: 't', body: {} }))).json()).followups, []);
+  assert.equal((await app.handle(req('POST', '/messages', { body: { messages: [] } }))).status, 401);
+});
+
+test('a follow-up can be ticked off from the phone', async () => {
+  const store = memoryStore();
+  await store.saveFollowups([{ id: 'f1', text: 'Call plumber', status: 'open', createdAt: 'x', updatedAt: 'x' }]);
+  const app = createApp({ store, token: 't', log: () => {} });
+  assert.equal((await app.handle(req('POST', '/followups/done', { token: 't', body: { id: 'f1' } }))).status, 200);
+  assert.equal((await app.handle(req('POST', '/followups/done', { token: 't', body: { id: 'f1' } }))).status, 404);
+});
+
+test('a large first batch from the Mac is accepted', async () => {
+  const app = createApp({ store: memoryStore(), log: () => {} });
+  const messages = Array.from({ length: 300 }, (_, i) => ({ id: `g${i}`, from: i % 2 ? 'me' : 'them', text: `message ${i} `.repeat(20), at: new Date(Date.UTC(2026, 10, 1, 0, i)).toISOString() }));
+  const r = await (await app.handle(req('POST', '/messages', { body: { contact: 'Sam', messages } }))).json();
+  assert.equal(r.added, 300);
+});
+
+test('the iPhone shortcut can send one message without a list', () => {
+  const p = parseIngest({ contact: 'Sam', text: 'Call me when you leave' });
+  assert.deepEqual([p.contact, p.messages.length, p.messages[0].from], ['Sam', 1, 'them']);
 });

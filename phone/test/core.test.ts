@@ -342,3 +342,51 @@ test('texts: Messages link and number detection', () => {
   assert.ok(looksLikeNumber('+1 555 123 4567'));
   assert.ok(!looksLikeNumber('Sam'));
 });
+
+import { searchQueries, pickNearest } from '../src/core.ts';
+
+test('place search: try the user\'s city first, pick the nearest match', () => {
+  assert.deepEqual(searchQueries('Target on Main Street', 'Springfield', 'Illinois'), ['Target on Main Street, Springfield, Illinois', 'Target on Main Street']);
+  assert.deepEqual(searchQueries('123 Elm St, Springfield', 'Springfield', 'Illinois'), ['123 Elm St, Springfield']);
+  assert.deepEqual(searchQueries('  ', 'x', null), []);
+  const near = { latitude: 39.78, longitude: -89.65 };
+  const far = { latitude: 37.2, longitude: -93.29 };
+  assert.equal(pickNearest([far, near], { latitude: 39.8, longitude: -89.6 }), near);
+  assert.equal(pickNearest([far, near], null), far);
+  assert.equal(pickNearest([], null), null);
+});
+
+test('Smith can add a place found by search; unfound searches leave a note', () => {
+  const acts = parseActions([{ type: 'add_place', name: 'Shop', task: 'buy batteries', remindOnce: true, query: 'Target on Main Street' }]);
+  assert.equal(acts[0].type === 'add_place' && acts[0].query, 'Target on Main Street');
+  const found = applyActions([], [{ ...acts[0], latitude: 39.78, longitude: -89.65 } as typeof acts[0]], { latitude: 0, longitude: 0 });
+  assert.deepEqual([found.places[0].name, found.places[0].latitude, found.places[0].task], ['Shop', 39.78, 'buy batteries']);
+  const missing = applyActions([], acts, { latitude: 0, longitude: 0 }); // must not fall back to "here"
+  assert.equal(missing.places.length, 0);
+  assert.match(missing.notes[0], /couldn't find "Target on Main Street"/);
+});
+
+import { parseFollowups, followupDue, followupPlaceIds, followupTitle } from '../src/core.ts';
+
+test('follow-ups from texts: parsed, due times local, their places watched for arrival', () => {
+  const f = parseFollowups([
+    { id: 'f1', text: 'Pick up milk', from: 'Sam', due: '', placeId: 'shop' },
+    { id: 'f2', text: 'Call the plumber', from: 'Sam', due: '2026-11-24T09:00', placeId: '' },
+    { id: '', text: 'no id' },
+    'junk',
+  ]);
+  assert.deepEqual(f.map((x) => x.id), ['f1', 'f2']);
+  const due = followupDue(f[1])!;
+  assert.deepEqual([due.getDate(), due.getHours(), due.getMinutes()], [24, 9, 0]);
+  assert.equal(followupDue(f[0]), null);
+  assert.deepEqual([...followupPlaceIds(f)], ['shop']);
+  assert.equal(followupTitle(f[0]), 'Sam asked');
+  assert.equal(followupTitle({ from: '' }), 'From your texts');
+
+  // A place with nothing else set up is still watched for arrival when a request is tied to it.
+  const plainShop = newPlace({ id: 'shop', name: 'Shop', latitude: 1, longitude: 1, task: '', signalOnArrive: false });
+  assert.equal(regionsFor([plainShop]).length, 0);
+  const r = regionsFor([plainShop], followupPlaceIds(f));
+  assert.deepEqual([r.length, r[0].notifyOnEnter, r[0].notifyOnExit], [1, true, false]);
+  assert.equal(regionsFor([{ ...plainShop, enabled: false }], followupPlaceIds(f)).length, 0);
+});

@@ -84,6 +84,35 @@ function listStore(getList, putList) {
       if (tz && tz !== current) await putList('timezone', [tz]);
     },
 
+    // --- texts with one contact, and the follow-ups Smith keeps from them
+    async getConversation() {
+      return getList('conversation');
+    },
+    async saveConversation(list) {
+      await putList('conversation', list);
+    },
+    async getFollowups() {
+      return getList('followups');
+    },
+    async saveFollowups(list) {
+      await putList('followups', list);
+    },
+    async getContact() {
+      const [name = ''] = await getList('contact');
+      return name;
+    },
+    async setContact(name) {
+      const [current = ''] = await getList('contact');
+      if (name && name !== current) await putList('contact', [name]);
+    },
+    // Latest places from the phone, so follow-ups can be tied to them.
+    async getPlacesSnapshot() {
+      return getList('places');
+    },
+    async savePlacesSnapshot(places) {
+      await putList('places', places.map((p) => ({ id: p.id, name: p.name })));
+    },
+
     // --- morning briefing, one per local day
     async getBriefing(date) {
       return (await getList('briefing')).find((b) => b.date === date) ?? null;

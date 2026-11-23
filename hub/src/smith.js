@@ -2,6 +2,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { day, describeCore, describeRecent } from './memory.js';
 import { calendarToolToAction, describeCalendar, parseCalendar } from './calendar.js';
+import { describeFollowups } from './messages.js';
 
 export const MODEL = 'claude-sonnet-5-5';
 
@@ -22,9 +23,10 @@ What you can do right now:
 - Manage the user's place reminders. The user saves places (home, the shop, the gym) in the Smith app; each place can have a task, and the app reminds them of it when they arrive. Each question comes with the user's current list of places. Use the tools to set, change or clear a place's task, to save where they are right now as a new place, or to pause and resume a place.
 
 Reminders:
-- Only change reminders when the user asks you to. Match the place they mean to the list by name, allowing for speech recognition errors. If no saved place fits, say so, and suggest they say "save this place as …" while standing there.
+- Only change reminders when the user asks you to. Match the place they mean to the list by name, allowing for speech recognition errors. If no saved place fits, offer to add it by address or name, or by saying "save this place as …" while standing there.
 - A place has one task. To add something to an existing task, set the task to the old text plus the new item, e.g. "buy milk and eggs".
 - Use add_place_here only when the user wants to save where they are now ("here", "this place").
+- Use add_place_at to save somewhere else by address or name ("add Target on Main Street as Shop"). Pass what they said as the search; the phone looks it up on the map near them and tells you if it can't find it.
 - After using a tool, confirm in one short sentence what you did. If reminders are switched off in the app, mention that they need to turn tracking on.
 
 Memory:
@@ -45,7 +47,15 @@ Calendar:
 - Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
 - You can't change or delete existing events yet; if asked, say so.
 
-You cannot yet look things up online or see their email; if asked, say that this is coming later.`;
+Requests from texts:
+- If the user has connected their texts with someone (usually their partner), you see the open requests from those texts with each question. Bring them up when relevant ("while you're out, Sam asked you to pick up milk"), and in the morning briefing.
+- When the user says one is done or no longer needed, use complete_followup.
+
+Looking things up:
+- You can search the web with web_search. Use it when the answer depends on current or local information you can't know reliably: news, opening hours, prices, weather beyond today, sports, events, facts you're unsure of. Don't search for things you already know well or for small talk.
+- Keep it to what's needed (usually one search). Summarise the answer in a sentence or two for speaking: no links, no source lists, no reading out web pages. Mention the source by name only if it matters ("according to the city's website…").
+
+You cannot see their email yet; if asked, say that this is coming later.`;
 
 const MAX_TEXT = 2000;
 const MAX_HISTORY = 20;
@@ -142,6 +152,9 @@ const strictObject = (properties) => ({
   additionalProperties: false,
 });
 
+/** Claude's own web search, run on Anthropic's side. Capped per question to keep cost predictable. */
+export const WEB_SEARCH = { type: 'web_search_20260209', name: 'web_search', max_uses: 3 };
+
 export const TOOLS = [
   {
     name: 'set_place_task',
@@ -172,6 +185,17 @@ export const TOOLS = [
     }),
   },
   {
+    name: 'add_place_at',
+    description: 'Save a new place found by address or name (looked up on the map near the user), optionally with a task.',
+    strict: true,
+    input_schema: strictObject({
+      name: { type: 'string', description: 'Short name for the place, e.g. "Shop".' },
+      search: { type: 'string', description: 'Address or place name to look up, as the user said it, e.g. "Target on Main Street".' },
+      task: { type: 'string', description: 'Task to remind them of on arrival, or an empty string for none.' },
+      remind_once: { type: 'boolean', description: 'true to clear the task after reminding once.' },
+    }),
+  },
+  {
     name: 'set_place_text',
     description: 'Offer to text someone when the user arrives at or leaves a saved place (or turn that off).',
     strict: true,
@@ -180,6 +204,15 @@ export const TOOLS = [
       when: { type: 'string', enum: ['arrive', 'leave', 'off'], description: 'When to offer the text, or "off" to stop.' },
       recipient: { type: 'string', description: 'Who to text: a name from their contacts or a phone number (empty when off).' },
       message: { type: 'string', description: 'The text, in the user\'s voice, e.g. "I\'m here" (empty when off).' },
+    }),
+  },
+  {
+    name: 'complete_followup',
+    description: 'Mark an open request from texts as done, or drop it if no longer needed.',
+    strict: true,
+    input_schema: strictObject({
+      followup_id: { type: 'string', description: 'id of the request, e.g. "f3"' },
+      status: { type: 'string', enum: ['done', 'dropped'] },
     }),
   },
   {
@@ -261,6 +294,18 @@ export function toolToAction(name, input, places) {
         result: `"${placeName}" will be saved at the user's current location${task ? ` with the task "${task}"` : ''}.`,
       };
     }
+    case 'add_place_at': {
+      const placeName = str(input?.name, 100);
+      const search = str(input?.search, 200);
+      if (!placeName || !search) return { error: 'The place needs a name and an address or place to search for.' };
+      const task = str(input.task, 500);
+      const remindOnce = input.remind_once === true;
+      places.push({ id: `new-${places.length + 1}`, name: placeName, task, remindOnce, paused: false });
+      return {
+        action: { type: 'add_place', name: placeName, task, remindOnce, query: search },
+        result: `The phone will look up "${search}" near the user and save it as "${placeName}"${task ? ` with the task "${task}"` : ''}. If it can't be found, the user will be told.`,
+      };
+    }
     case 'set_place_active': {
       const place = find(input?.place_id);
       if (!place) return { error: `No saved place has id ${input?.place_id}.` };
@@ -294,12 +339,13 @@ export function toolToAction(name, input, places) {
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [], calendar, timeZone = '' }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [], calendar, timeZone = '', followups = [], knownPlaces = [] }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
   const context = [
     localTime ? `It is now ${localTime} for the user.` : '',
     describeRecent(memories),
     describeCalendar(calendar, timeZone),
+    describeFollowups(followups, places.length ? places : knownPlaces),
     describePlaces(places, trackingOn),
   ]
     .filter(Boolean)
@@ -308,7 +354,7 @@ export function buildRequest({ text, history, localTime, places = [], trackingOn
   return {
     model: MODEL,
     max_tokens: 16000,
-    tools: TOOLS,
+    tools: [...TOOLS, WEB_SEARCH],
     // Chat answers don't need deep reasoning; low effort keeps replies quick and cheap.
     output_config: { effort: 'low' },
     // If a safety classifier declines, let the API retry on a suitable fallback model automatically.
@@ -346,6 +392,15 @@ export async function runMemoryTool(name, input, store) {
     if (!memory) return { error: `There is no memory with id ${input?.memory_id}.` };
     return { result: `Forgot ${memory.id}: ${memory.text}` };
   }
+  if (name === 'complete_followup') {
+    const list = await store.getFollowups();
+    const f = list.find((x) => x.id === input?.followup_id && x.status === 'open');
+    if (!f) return { error: `There is no open request with id ${input?.followup_id}.` };
+    f.status = input.status === 'dropped' ? 'dropped' : 'done';
+    f.updatedAt = new Date().toISOString();
+    await store.saveFollowups(list);
+    return { result: `Marked "${f.text}" as ${f.status}.` };
+  }
   if (name === 'recall') {
     const query = typeof input?.query === 'string' ? input.query : '';
     const found = await store.searchMemories(query, 8);
@@ -359,11 +414,18 @@ export async function runAsk(anthropic, parsed, store) {
   const places = parsed.places.map((p) => ({ ...p })); // working copy the tools update
   const actions = [];
   const memories = store ? await store.listMemories() : [];
-  const first = buildRequest({ ...parsed, memories });
+  const followups = store ? await store.getFollowups() : [];
+  const knownPlaces = store && !parsed.places.length ? await store.getPlacesSnapshot() : [];
+  const first = buildRequest({ ...parsed, memories, followups, knownPlaces });
   const messages = [...first.messages];
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     response = await anthropic.beta.messages.create({ ...first, messages });
+    if (response.stop_reason === 'pause_turn') {
+      // A long web search paused on Anthropic's side: send the turn back unchanged and it resumes.
+      messages.push({ role: 'assistant', content: response.content });
+      continue;
+    }
     if (response.stop_reason !== 'tool_use') break;
     // Pass the assistant turn back unchanged (it may hold thinking blocks), then the results.
     messages.push({ role: 'assistant', content: response.content });
@@ -384,6 +446,7 @@ export async function runAsk(anthropic, parsed, store) {
     messages.push({ role: 'user', content: results });
   }
   let reply = replyFrom(response);
+  if (response.stop_reason === 'pause_turn') reply = "That's taking longer to look up than it should. Try asking again in a moment.";
   if (response.stop_reason === 'tool_use') reply = actions.length ? 'Done.' : "Sorry, I got tangled up there. Could you say that again?";
   return { reply, actions, model: response.model };
 }

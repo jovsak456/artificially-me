@@ -5,6 +5,7 @@ import { describeError, parseAsk, parsePlaces, runAsk } from './smith.js';
 import { getBriefing, parseBriefing } from './briefing.js';
 import { runJournal } from './journal.js';
 import { DEFAULT_VOICE, MAX_SPEAK_TEXT, VOICES } from './voices.js';
+import { ingestMessages, parseIngest } from './messages.js';
 
 const MAX_BODY = 64 * 1024;
 const EVENTS = new Set(['leaving', 'arrived']);
@@ -51,9 +52,9 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     return safeEqual(request.headers.get('authorization') ?? '', `Bearer ${token}`);
   }
 
-  async function readJson(request) {
+  async function readJson(request, limit = MAX_BODY) {
     const raw = await request.text();
-    if (raw.length > MAX_BODY) return { tooLarge: true };
+    if (raw.length > limit) return { tooLarge: true };
     try {
       return { body: JSON.parse(raw) };
     } catch {
@@ -83,6 +84,7 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     const parsed = parseAsk(body);
     if (parsed.error) return json(400, { error: parsed.error });
     try {
+      if (parsed.places.length) await store.savePlacesSnapshot(parsed.places).catch(() => {});
       const { reply, actions, model } = await runAsk(anthropic, parsed, store);
       // Kept briefly so the nightly journal can summarise the day; skipped when the user asks for privacy.
       if (!parsed.private) await store.logExchange(parsed.text, reply).catch(() => {});
@@ -111,6 +113,46 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
         case 'GET /memories':
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           return json(200, url.searchParams.get('q') ? await store.searchMemories(url.searchParams.get('q'), 50) : await store.listMemories());
+        case 'POST /messages': {
+          // Texts from the Mac script or the iPhone shortcut.
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          // The Mac's first run sends up to 300 messages at once.
+          const { body, tooLarge, invalid } = await readJson(request, 1024 * 1024);
+          if (tooLarge) return json(413, { error: 'too large' });
+          if (invalid) return json(400, { error: 'invalid JSON' });
+          const input = parseIngest(body);
+          if (input.error) return json(400, { error: input.error });
+          try {
+            return json(200, await ingestMessages(anthropic, store, input));
+          } catch (e) {
+            const d = describeError(e);
+            log(`messages failed: ${d.error}: ${e?.message ?? e}`);
+            return json(d.status, { error: d.error });
+          }
+        }
+        case 'POST /sync': {
+          // The phone checks in: it shares its places and gets the open follow-ups.
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          const { body, invalid } = await readJson(request);
+          if (invalid) return json(400, { error: 'invalid JSON' });
+          const places = parsePlaces(body?.places);
+          if (places.error) return json(400, { error: places.error });
+          if (places.places.length) await store.savePlacesSnapshot(places.places);
+          const followups = (await store.getFollowups()).filter((f) => f.status === 'open');
+          return json(200, { followups, contact: await store.getContact() });
+        }
+        case 'POST /followups/done': {
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          const { body, invalid } = await readJson(request);
+          if (invalid || typeof body?.id !== 'string') return json(400, { error: 'id is required' });
+          const list = await store.getFollowups();
+          const f = list.find((x) => x.id === body.id && x.status === 'open');
+          if (!f) return json(404, { error: 'not found' });
+          f.status = body.dropped === true ? 'dropped' : 'done';
+          f.updatedAt = new Date().toISOString();
+          await store.saveFollowups(list);
+          return json(200, { ok: true });
+        }
         case 'GET /speak': {
           // Smith's words as audio in the chosen voice. GET so the phone's audio player can stream it.
           if (!authorized(request)) return json(401, { error: 'unauthorized' });

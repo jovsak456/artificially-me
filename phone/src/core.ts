@@ -177,17 +177,21 @@ export function hasText(p: Pick<Place, 'textWhen' | 'textTo' | 'textMessage'>): 
   return Boolean(p.textWhen && p.textTo?.trim() && p.textMessage?.trim());
 }
 
-/** Geofence regions to register with the OS, capped at the platform limit. */
-export function regionsFor(places: Place[]) {
+/**
+ * Geofence regions to register with the OS, capped at the platform limit.
+ * `alsoArrive`: places to watch for arrival anyway (they have requests from texts).
+ */
+export function regionsFor(places: Place[], alsoArrive: Set<string> = new Set()) {
   return places
-    .filter(isMonitored)
+    .filter((p) => isMonitored(p) || (p.enabled && alsoArrive.has(p.id)))
     .slice(0, MAX_REGIONS)
     .map((p) => ({
       identifier: p.id,
       latitude: p.latitude,
       longitude: p.longitude,
       radius: p.radius,
-      notifyOnEnter: (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive || (hasText(p) && p.textWhen === 'arrive'),
+      notifyOnEnter:
+        (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive || (hasText(p) && p.textWhen === 'arrive') || alsoArrive.has(p.id),
       notifyOnExit: p.signalOnLeave || (hasText(p) && p.textWhen === 'leave'),
     }));
 }
@@ -234,7 +238,7 @@ export function normalizeHubUrl(url: string): string {
 }
 
 /** Full URL of a hub endpoint, or '' when no hub is set. */
-export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing' | '/speak'): string {
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing' | '/speak' | '/sync' | '/followups/done'): string {
   const base = normalizeHubUrl(settings.hubUrl);
   return base ? base + path : '';
 }
@@ -470,7 +474,8 @@ export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
 export type SmithAction =
   | { type: 'set_task'; placeId: string; task: string; remindOnce: boolean }
   | { type: 'clear_task'; placeId: string }
-  | { type: 'add_place'; name: string; task: string; remindOnce: boolean }
+  /** `query` (an address or place name) is looked up on the phone; without it the place is saved where the user is. */
+  | { type: 'add_place'; name: string; task: string; remindOnce: boolean; query?: string; latitude?: number; longitude?: number }
   | { type: 'set_active'; placeId: string; active: boolean }
   | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string }
   /** `recipient` is what Smith heard (a name or number); the phone resolves it to `number`/`name` from Contacts. */
@@ -489,7 +494,13 @@ export function parseActions(raw: unknown): SmithAction[] {
     } else if (x.type === 'clear_task' && str(x.placeId)) {
       out.push({ type: 'clear_task', placeId: str(x.placeId) });
     } else if (x.type === 'add_place' && str(x.name)) {
-      out.push({ type: 'add_place', name: str(x.name).slice(0, 100), task: str(x.task).slice(0, 500), remindOnce: x.remindOnce === true });
+      out.push({
+        type: 'add_place',
+        name: str(x.name).slice(0, 100),
+        task: str(x.task).slice(0, 500),
+        remindOnce: x.remindOnce === true,
+        ...(str(x.query) ? { query: str(x.query).slice(0, 200) } : {}),
+      });
     } else if (x.type === 'set_active' && str(x.placeId) && typeof x.active === 'boolean') {
       out.push({ type: 'set_active', placeId: str(x.placeId), active: x.active });
     } else if (x.type === 'set_text' && str(x.placeId) && (x.when === 'arrive' || x.when === 'leave' || x.when === 'off')) {
@@ -550,22 +561,29 @@ export function applyActions(
           update(a.placeId, { textWhen: a.when, textTo: a.number, textToName: a.name || a.recipient, textMessage: a.message });
         }
         break;
-      case 'add_place':
-        if (!here) {
-          notes.push(`I couldn't get your location, so ${a.name} wasn't saved.`);
+      case 'add_place': {
+        const at =
+          typeof a.latitude === 'number' && typeof a.longitude === 'number'
+            ? { latitude: a.latitude, longitude: a.longitude }
+            : a.query
+              ? null
+              : here;
+        if (!at) {
+          notes.push(a.query ? `I couldn't find "${a.query}" on the map, so ${a.name} wasn't saved.` : `I couldn't get your location, so ${a.name} wasn't saved.`);
           break;
         }
         next.push(
           newPlace({
             name: a.name,
-            latitude: here.latitude,
-            longitude: here.longitude,
+            latitude: at.latitude,
+            longitude: at.longitude,
             task: a.task,
             remindOnArrive: true,
             remindOnce: a.remindOnce,
           }),
         );
         break;
+      }
     }
   }
   return { places: next, notes };
@@ -689,4 +707,70 @@ export function eventForSmith(e: { title?: string; startDate: string | Date; end
     allDay: e.allDay === true,
     location: (e.location ?? '').slice(0, 200),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Finding places by address or name
+
+/**
+ * Queries to try, most specific first. Place names like "Target on Main Street" are
+ * ambiguous worldwide, so first try them in the user's own city.
+ */
+export function searchQueries(query: string, city: string | null, region: string | null): string[] {
+  const q = query.trim();
+  if (!q) return [];
+  const out: string[] = [];
+  const local = [city, region].filter((x): x is string => Boolean(x && x.trim()));
+  if (local.length && !local.some((l) => q.toLowerCase().includes(l.toLowerCase()))) out.push(`${q}, ${local.join(', ')}`);
+  out.push(q);
+  return out;
+}
+
+/** The candidate closest to `here` (or the first one if we don't know where the user is). */
+export function pickNearest<T extends { latitude: number; longitude: number }>(
+  candidates: T[],
+  here: { latitude: number; longitude: number } | null,
+): T | null {
+  if (!candidates.length) return null;
+  if (!here) return candidates[0];
+  return candidates.reduce((best, c) => (distanceMeters(c, here) < distanceMeters(best, here) ? c : best));
+}
+
+// ---------------------------------------------------------------------------
+// Requests from texts ("follow-ups"), kept by the hub
+
+export interface Followup {
+  id: string;
+  text: string;
+  /** Who asked, e.g. "Sam". */
+  from: string;
+  /** Local "YYYY-MM-DDTHH:MM", or ''. */
+  due: string;
+  /** Place where it gets done, or ''. */
+  placeId: string;
+}
+
+/** Keep only well-formed follow-ups from the hub. */
+export function parseFollowups(raw: unknown): Followup[] {
+  if (!Array.isArray(raw)) return [];
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  return raw
+    .filter((f) => f && typeof f === 'object' && str((f as Followup).id) && str((f as Followup).text))
+    .slice(0, 100)
+    .map((f: Followup) => ({ id: f.id, text: f.text.slice(0, 200), from: str(f.from).slice(0, 60), due: str(f.due), placeId: str(f.placeId) }));
+}
+
+/** When a follow-up is due, as a local Date; null if it has no time. */
+export function followupDue(f: Pick<Followup, 'due'>): Date | null {
+  return f.due ? eventTimes({ start: f.due, durationMinutes: 0, allDay: false })?.startDate ?? null : null;
+}
+
+/** Places that should be watched for arrival because a request is tied to them. */
+export function followupPlaceIds(followups: Followup[]): Set<string> {
+  return new Set(followups.map((f) => f.placeId).filter(Boolean));
+}
+
+/** Notification text for a request, e.g. "Sam asked: Pick up milk". */
+export function followupTitle(f: Pick<Followup, 'from'>): string {
+  return f.from ? `${f.from} asked` : 'From your texts';
 }

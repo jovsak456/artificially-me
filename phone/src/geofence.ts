@@ -7,7 +7,8 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { planEvent, presenceAt, regionsFor, type GeofenceKind, type Place } from './core';
+import { followupPlaceIds, planEvent, presenceAt, regionsFor, type GeofenceKind, type Place } from './core';
+import { loadFollowups, notifyFollowupsAt } from './followups';
 import { showReminder, showTextPrompt } from './notify';
 import { flushOutbox, sendOrQueue } from './signals';
 import { say } from './speech';
@@ -57,6 +58,11 @@ export async function handleGeofenceEvent(kind: GeofenceKind, placeId: string): 
         // The notification already went out; speech is a bonus.
       }
     }
+  }
+  // Requests from texts tied to this place ("pick up milk at the shop").
+  if (kind === 'enter' && places.some((p) => p.id === placeId && p.enabled)) {
+    const n = await notifyFollowupsAt(placeId).catch(() => 0);
+    if (n) await appendLog(`Reminded you of ${n} request${n === 1 ? '' : 's'} from texts`);
   }
   if (plan.text) {
     const placeName = places.find((p) => p.id === placeId)?.name ?? 'a place';
@@ -108,7 +114,8 @@ export async function ensureLocationPermission(): Promise<PermissionResult> {
  * replaces the previous set of regions.
  */
 export async function startMonitoring(places: Place[]): Promise<number> {
-  const regions = regionsFor(places);
+  const { followups } = await loadFollowups();
+  const regions = regionsFor(places, followupPlaceIds(followups));
   if (regions.length === 0) {
     await stopMonitoring(true);
     return 0;

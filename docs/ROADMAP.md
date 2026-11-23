@@ -31,6 +31,7 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [x] Hub sends the text to Claude (Sonnet 5.5) with Smith's personality
 - [x] Deploy the hub to Cloudflare Workers (free) and connect the app — Smith answers by voice
 - [x] Smith manages place reminders by voice (tools on the hub; the phone applies the changes)
+- [x] Add places by address or name (typed in the place editor, or by voice), found with the iPhone's geocoder near the user
 - [ ] More skills as tools
 - [x] Reply spoken back in Smith's voice
 - [ ] Later: wake word ("Smith"), hands-free
@@ -45,6 +46,9 @@ Voice rule: Smith's voice is **original**. No cloning or imitating a real person
 - [ ] Memory across skills (e.g. use what Smith knows when setting reminders)
 
 ### 5. More skills
+- [x] Web search (Claude's web_search tool, max 3 per question)
+- [x] Requests from texts with one person: iPhone Shortcuts automation and/or Mac sync → hub keeps open follow-ups (time/place) → phone reminds; see docs/TEXTS.md
+- [ ] Push notifications from the hub (instant timed follow-ups even when the app stays closed; needs an APNs key via a new ASC key and a build)
 - [x] Morning briefing: daily notification, spoken summary (weather from Open-Meteo, reminders, plans in memory, yesterday's journal), cached per day
 - [x] Calendar: the iPhone's calendars (next 7 days) with each question and in the briefing; Smith adds events on request
 - [x] Texts on arrival/leaving: notification → Messages with the text ready (Apple requires the user to tap Send); set up by voice or in the place editor, recipient looked up in Contacts
