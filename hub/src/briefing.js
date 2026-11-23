@@ -54,6 +54,15 @@ export function todayQuery(localDate) {
   return `${weekday} ${month} ${d.getUTCDate()} ${localDate} today tomorrow`;
 }
 
+/** "Sat Nov 22, 10:02 PM" in the user's time zone. Never hand Claude raw UTC times. */
+export function localWhen(iso, timeZone) {
+  try {
+    return new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timeZone || 'UTC' });
+  } catch {
+    return iso;
+  }
+}
+
 export function buildBriefingRequest({ memories, plans, places, trackingOn, signals, localTime, weather, todayEvents, timeZone = '', followups = [] }) {
   const journal = memories.filter((m) => m.kind === 'journal').slice(-2);
   const parts = [
@@ -66,7 +75,7 @@ export function buildBriefingRequest({ memories, plans, places, trackingOn, sign
     describeFollowups(followups, places),
     describePlaces(places, trackingOn),
     signals.length
-      ? `Latest movements:\n${signals.map((s) => `- ${s.timestamp}: ${s.event === 'leaving' ? 'left' : 'arrived at'} ${s.place?.name}`).join('\n')}`
+      ? `Latest movements (user's local time):\n${signals.map((s) => `- ${localWhen(s.timestamp, timeZone)}: ${s.event === 'leaving' ? 'left' : 'arrived at'} ${s.place?.name}`).join('\n')}`
       : '',
   ].filter(Boolean);
   return {

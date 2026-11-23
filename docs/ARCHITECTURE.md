@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-23 (renamed Smith → Beatrix, "Bee"; iPhone voice Serena Premium by default; Neptune and other cloud voices optional)._
+_Last updated: 2026-11-23 (briefing gives movement times in local time; renamed Smith → Beatrix, "Bee"; Serena Premium iPhone voice by default)._
 
 ## 1. The parts and how they connect
 

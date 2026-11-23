@@ -6,7 +6,7 @@ import { createApp } from './src/app.js';
 import { memoryStore, kvStore } from './src/stores.js';
 import { search, terms, MAX_CORE } from './src/memory.js';
 import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
-import { fetchWeather, todayQuery } from './src/briefing.js';
+import { fetchWeather, todayQuery, buildBriefingRequest } from './src/briefing.js';
 import { describeCalendar, eventsOn, calendarToolToAction } from './src/calendar.js';
 import { mergeMessages, applyFollowupUpdates, parseIngest, FOLLOWUP_SCHEMA } from './src/messages.js';
 import { zonedToUtc, pushDueFollowups, isPushToken } from './src/push.js';
@@ -743,4 +743,15 @@ test('when the free voice allowance runs out, the hub says so cheaply until midn
   assert.match((await check.json()).until, /T00:00:00\.000Z$/);
   assert.equal((await app.handle(req('GET', '/speak?text=hi', { token: 't' }))).status, 503);
   assert.equal(calls, 1); // no more voice requests until the reset
+});
+
+test('briefing gives movement times in the user\'s local time, not UTC', () => {
+  const r = buildBriefingRequest({
+    memories: [], plans: [], places: [], trackingOn: true, localTime: 'Sunday 7:30 AM', weather: '',
+    signals: [{ event: 'arrived', place: { name: 'Home' }, timestamp: '2026-11-23T04:02:00.000Z' }],
+    timeZone: 'America/Chicago',
+  });
+  const c = r.messages[0].content;
+  assert.match(c, /Sun, Nov 22, 10:02 PM: arrived at Home/);
+  assert.doesNotMatch(c, /T04:02/);
 });
