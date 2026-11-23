@@ -718,3 +718,29 @@ test('a deleted app stops pushes; failed sends are retried next time', async () 
   assert.equal(await pushDueFollowups(store, new Date('2026-11-24T09:02:00Z'), expoPush(sent, 'DeviceNotRegistered')), 0);
   assert.equal(await store.getPushToken(), '');
 });
+
+test('diagnostics record outcomes of voice and briefing requests, without content', async () => {
+  const store = memoryStore();
+  const tts = async () => { throw new Error('AiError: 5007 text too long'); };
+  const app = createApp({ store, token: 't', tts, log: () => {} });
+  await app.handle(req('GET', '/speak?text=' + encodeURIComponent('Good morning, Josh.'), { token: 't' }));
+  const d = await (await app.handle(req('GET', '/diag'))).json();
+  assert.equal(d.length, 1);
+  assert.deepEqual([d[0].route, d[0].status, d[0].textLength, d[0].error], ['/speak', 503, 19, 'voice_unavailable']);
+  assert.match(d[0].detail, /text too long/);
+  assert.equal(JSON.stringify(d).includes('Josh'), false);
+});
+
+test('when the free voice allowance runs out, the hub says so cheaply until midnight UTC', async () => {
+  const store = memoryStore();
+  let calls = 0;
+  const tts = async () => { calls++; return new Response('rate limited', { status: 429 }); };
+  const app = createApp({ store, token: 't', tts, log: () => {} });
+  assert.equal((await app.handle(req('GET', '/speak?check=1', { token: 't' }))).status, 204);
+  assert.equal((await app.handle(req('GET', '/speak?text=hi', { token: 't' }))).status, 503);
+  const check = await app.handle(req('GET', '/speak?check=1', { token: 't' }));
+  assert.equal(check.status, 503);
+  assert.match((await check.json()).until, /T00:00:00\.000Z$/);
+  assert.equal((await app.handle(req('GET', '/speak?text=hi', { token: 't' }))).status, 503);
+  assert.equal(calls, 1); // no more voice requests until the reset
+});

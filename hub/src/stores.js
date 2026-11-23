@@ -122,6 +122,25 @@ function listStore(getList, putList) {
       await putList('places', places.map((p) => ({ id: p.id, name: p.name })));
     },
 
+    // --- voice: paused after the free daily allowance runs out
+    async getVoicePausedUntil() {
+      const [t = ''] = await getList('voice-paused');
+      return t;
+    },
+    async setVoicePausedUntil(iso) {
+      await putList('voice-paused', iso ? [iso] : []);
+    },
+
+    // --- diagnostics: outcome of recent requests (no content), newest last
+    async addDiag(entry) {
+      const list = await getList('diag');
+      list.push(entry);
+      await putList('diag', list.slice(-40));
+    },
+    async listDiag() {
+      return getList('diag');
+    },
+
     // --- morning briefing, one per local day
     async getBriefing(date) {
       return (await getList('briefing')).find((b) => b.date === date) ?? null;

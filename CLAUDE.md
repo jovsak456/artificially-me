@@ -8,6 +8,7 @@ keep replies short and plain, do the work end to end (tests, commit, push), and 
 - `hub/` — Smith hub. Web-standard handler (`hub/src/app.js`) run by Cloudflare Workers (`src/worker.js`, the real deployment) and Node (`server.js`, local). Smith's prompt and Claude call: `hub/src/smith.js` (model `claude-sonnet-5-5`, chosen by the user for cost; don't change without asking).
 - `mac/` — Mac script (JXA, run by launchd) that sends texts with one contact from Messages' chat.db to the hub; `node --test mac/test.js`.
 - `docs/ROADMAP.md` — milestones; tick items off when done.
+- `docs/ARCHITECTURE.md` — the project map (parts, connectors, a flow chart per feature, endpoints, data, costs). **Update it in the same change whenever you add or change a part, endpoint, flow, store or service**, bump its "Last updated" line, then run `python3 docs/make-architecture-page.py` and republish `docs/architecture.html` to the user's artifact https://claude.ai/artifact/Xa46JqQDdwPxnS94bPFWKB (pass it as `url` from a new session; read it first). Check new diagrams render (Mermaid 11).
 
 ## Commands
 ```bash

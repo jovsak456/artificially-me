@@ -1,0 +1,188 @@
+
+<title>Smith Project Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of numbered flows; diagrams and tables scroll sideways in their own boxes. */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --fg: #15191f; --muted: #5b6472; --line: #dfe3ea;
+  --accent: #2d5bd7; --chip: #e9eefc;
+  --display: "Space Grotesk", "Avenir Next", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1216; --surface: #171b21; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2a303a;
+  --accent: #7ea2ff; --chip: #1e2838; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b21; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2a303a;
+  --accent: #7ea2ff; --chip: #1e2838; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 860px; margin: 0 auto; padding-block: 28px 64px; }
+h1 { font: 600 30px/1.15 var(--display); margin: 0 0 8px; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font: 600 20px/1.25 var(--display); margin: 40px 0 12px; text-wrap: balance; display: flex; gap: 10px; align-items: baseline; }
+h2 .n { font: 500 13px var(--mono); color: var(--accent); background: var(--chip); border-radius: 6px; padding: 2px 7px; }
+p, li { max-width: 68ch; }
+p { margin: 8px 0; }
+.updated { font: 13px var(--mono); color: var(--muted); }
+code { font: 0.88em var(--mono); background: var(--chip); border-radius: 4px; padding: 1px 5px; }
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; overflow-x: auto; margin: 12px 0; }
+.diagram pre.mermaid { margin: 0; min-width: 560px; background: transparent; }
+.table { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 12px var(--body); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+tr:last-child td { border-bottom: none; }
+a { color: var(--accent); }
+</style>
+
+<main>
+<h1>Smith: how it fits together</h1>
+<p>The map of Smith: every part, how they connect, and how each feature flows.</p>
+<p class="updated">Last updated: 2026-11-23 (project map added; voice falls back instantly when Cloudflare's free daily voice allowance is used up).</p>
+<h2><span class="n">1</span>The parts and how they connect</h2>
+<div class="diagram"><pre class="mermaid">flowchart TB
+  subgraph PHONE["📱 iPhone: Smith app (Expo / React Native)"]
+    UI["Home screen&lt;br/&gt;Talk · Briefing · From Sam · Places · Activity"]
+    GEO["Geofencing&lt;br/&gt;(background location)"]
+    STT["Speech recognition&lt;br/&gt;(on-device)"]
+    PLAY["Voice playback&lt;br/&gt;(Neptune, iPhone voice fallback)"]
+    CAL["Calendar"]
+    CON["Contacts"]
+    NOTI["Notifications&lt;br/&gt;(local + push)"]
+    STORE[("Phone storage&lt;br/&gt;places, settings, log")]
+  end
+
+  subgraph MAC["💻 Mac"]
+    MS["smith-messages.js&lt;br/&gt;(every 5 min, launchd)"]
+    CHAT[("Messages chat.db")]
+  end
+
+  SC["📲 iPhone Shortcuts&lt;br/&gt;'message from Sam' automation"]
+
+  subgraph CF["☁️ Cloudflare (free plan): Smith hub"]
+    HUB["Worker: hub/src/app.js"]
+    KV[("KV storage&lt;br/&gt;memory, texts, items,&lt;br/&gt;signals, briefing, diag")]
+    AI["Workers AI&lt;br/&gt;Deepgram Aura 2 voice"]
+    CRON["Crons&lt;br/&gt;09:00 UTC journal&lt;br/&gt;every 5 min due pushes"]
+  end
+
+  subgraph OUT["🌐 Outside services"]
+    CLAUDE["Anthropic Claude&lt;br/&gt;Sonnet 5.5 + web search"]
+    METEO["Open-Meteo&lt;br/&gt;weather (free)"]
+    EXPO["Expo push → Apple APNs"]
+    EAS["Expo EAS&lt;br/&gt;builds + updates"]
+    GH["GitHub&lt;br/&gt;code, tests"]
+  end
+
+  UI -- "ask · briefing · sync · signals" --&gt; HUB
+  PLAY -- "speak (MP3)" --&gt; HUB
+  GEO --&gt; NOTI
+  GEO -- "leaving / arrived" --&gt; HUB
+  STT --&gt; UI
+  CAL --&gt; UI
+  CON --&gt; UI
+  UI --&gt; STORE
+  CHAT --&gt; MS -- "texts (both sides)" --&gt; HUB
+  SC -- "her new texts" --&gt; HUB
+  HUB &lt;--&gt; KV
+  HUB --&gt; AI
+  HUB --&gt; CLAUDE
+  HUB --&gt; METEO
+  HUB --&gt; EXPO --&gt; NOTI
+  CRON --&gt; HUB
+  GH -. "deploy" .-&gt; HUB
+  GH -. "build / update" .-&gt; EAS -. "install / OTA" .-&gt; PHONE</pre></div>
+<div class="table"><table><thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td>Smith app</td><td><code>phone/</code></td><td>Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings</td></tr><tr><td>Smith hub</td><td><code>hub/</code> on Cloudflare Workers</td><td>Smith's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal</td></tr><tr><td>Mac sync</td><td><code>mac/</code></td><td>Sends the 1-to-1 conversation with one contact from Messages to the hub</td></tr><tr><td>Shortcuts automation</td><td>iPhone Shortcuts (setup in <code>docs/TEXTS.md</code>)</td><td>Forwards her new texts to the hub instantly</td></tr></tbody></table></div>
+<h2><span class="n">2</span>Talking to Smith</h2>
+<div class="diagram"><pre class="mermaid">sequenceDiagram
+  actor You
+  participant App as Smith app
+  participant Hub as Hub (/ask)
+  participant C as Claude Sonnet 5.5
+  participant V as Workers AI voice
+  You-&gt;&gt;App: Hold to talk (or type)
+  App-&gt;&gt;App: On-device speech → text
+  App-&gt;&gt;Hub: question + recent turns + time, places, calendar (7 days)
+  Hub-&gt;&gt;Hub: add memory profile, recent journal, items from texts
+  Hub-&gt;&gt;C: prompt + tools
+  loop up to 4 rounds
+    C--&gt;&gt;Hub: tool calls (reminders, calendar, texts, memory, web search…)
+    Hub-&gt;&gt;Hub: run memory/items tools, turn place/calendar tools into actions
+  end
+  C--&gt;&gt;Hub: spoken answer
+  Hub--&gt;&gt;App: reply + actions
+  App-&gt;&gt;App: apply actions (places, calendar, Contacts lookup, map search)
+  App-&gt;&gt;Hub: /speak?check=1 (voice available today?)
+  alt available
+    App-&gt;&gt;Hub: /speak reply
+    Hub-&gt;&gt;V: text → MP3 (Neptune)
+    V--&gt;&gt;App: audio (iPhone voice if no sound within 8–20 s)
+  else free daily allowance used up (until midnight UTC)
+    App-&gt;&gt;App: iPhone voice straight away
+  end</pre></div>
+<p>Smith's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).</p>
+<h2><span class="n">3</span>Arriving at or leaving a place</h2>
+<div class="diagram"><pre class="mermaid">flowchart TD
+  G["iPhone geofence: enter / exit"] --&gt; P{"planEvent&lt;br/&gt;(phone/src/core.ts)"}
+  P --&gt;|repeat or nothing to do| Q["stay quiet (not logged)"]
+  P --&gt;|task on arrival| R["notification + speak it (Neptune)"]
+  P --&gt;|signal on| S["POST /signal to hub&lt;br/&gt;(retried if offline)"]
+  P --&gt;|text on| T["'Text Sam?' notification →&lt;br/&gt;tap → Messages, ready to send"]
+  G --&gt;|arrival| F["items from texts tied to this place&lt;br/&gt;→ notification"]
+  R &amp; S &amp; T &amp; F --&gt; A["Activity: what Smith did"]</pre></div>
+<h2><span class="n">4</span>Texts with Sam → never miss a time or place</h2>
+<div class="diagram"><pre class="mermaid">flowchart TD
+  M1["Mac: Messages chat.db&lt;br/&gt;(hers + yours, every 5 min)"] --&gt; IN
+  M2["Shortcuts: her new text&lt;br/&gt;(instant)"] --&gt; IN
+  IN["POST /messages&lt;br/&gt;merge, drop duplicates"] --&gt; AN["Claude reads the conversation&lt;br/&gt;→ add / update / done / drop"]
+  AN --&gt; ITEMS[("Items in KV&lt;br/&gt;task · plan · info&lt;br/&gt;when · where · place · lead time")]
+  ITEMS --&gt; PN["Push now:&lt;br/&gt;new item · 'Changed: now 6:30'"]
+  CR["Cron every 5 min"] --&gt; DUE{"time to remind?&lt;br/&gt;plans: lead time before&lt;br/&gt;tasks: at the time"}
+  ITEMS --&gt; DUE --&gt; PD["Push reminder"]
+  ITEMS --&gt; SYNC["App /sync →&lt;br/&gt;From Sam card · + Add to calendar&lt;br/&gt;arrival reminders at the place"]
+  ITEMS --&gt; CTX["Smith mentions them in answers&lt;br/&gt;and the morning briefing"]</pre></div>
+<h2><span class="n">5</span>Morning briefing</h2>
+<div class="diagram"><pre class="mermaid">sequenceDiagram
+  participant N as 07:30 notification
+  participant App as Smith app
+  participant Hub as Hub (/briefing)
+  participant W as Open-Meteo
+  participant C as Claude
+  N-&gt;&gt;App: tap (or first open before noon)
+  App-&gt;&gt;Hub: date, time, rough location, places, calendar
+  alt already written today
+    Hub--&gt;&gt;App: cached text (free)
+  else
+    Hub-&gt;&gt;W: today's weather
+    Hub-&gt;&gt;C: profile, today's plans/items, calendar, journal, reminders, weather
+    C--&gt;&gt;Hub: 4–7 spoken sentences
+    Hub--&gt;&gt;App: text (cached for the day)
+  end
+  App-&gt;&gt;Hub: /speak → Neptune reads it
+  App-&gt;&gt;App: mark played only after it's spoken</pre></div>
+<h2><span class="n">6</span>Memory and the nightly journal</h2>
+<div class="diagram"><pre class="mermaid">flowchart LR
+  ASK["Conversations&lt;br/&gt;(not private ones)"] --&gt; LOG[("exchanges")]
+  SIG["Movements"] --&gt; J
+  LOG --&gt; J["Cron 09:00 UTC:&lt;br/&gt;Claude writes the journal"]
+  J --&gt; MEM[("Memory in KV&lt;br/&gt;core profile (≤50, always sent, cached)&lt;br/&gt;notes (searched with recall)&lt;br/&gt;journal (daily)")]
+  TALK["remember / forget tools"] --&gt; MEM
+  MEM --&gt; PAGE["Hub page: browse, search,&lt;br/&gt;delete, export"]</pre></div>
+<h2><span class="n">7</span>Building and shipping</h2>
+<div class="diagram"><pre class="mermaid">flowchart LR
+  DEV["Claude Code session&lt;br/&gt;(branch claude/…)"] --&gt; T["tests: phone 34, hub 42, mac 3&lt;br/&gt;(+ GitHub Actions)"]
+  T --&gt; PR["Pull request → you merge"]
+  DEV --&gt; D1["wrangler deploy → hub live"]
+  DEV --&gt; D2["eas update → app JS on next open"]
+  DEV --&gt; D3["eas build (new native module)&lt;br/&gt;→ install link"]</pre></div>
+<h2>Hub endpoints</h2>
+<div class="table"><table><thead><tr><th>Method</th><th>Path</th><th>Used by</th><th>Purpose</th></tr></thead><tbody><tr><td>POST</td><td><code>/ask</code></td><td>App</td><td>Talk to Smith (Claude + tools)</td></tr><tr><td>GET</td><td><code>/speak</code></td><td>App</td><td>Text → Neptune MP3</td></tr><tr><td>POST</td><td><code>/briefing</code></td><td>App</td><td>Morning briefing (cached per day)</td></tr><tr><td>POST</td><td><code>/sync</code></td><td>App</td><td>Share places + push token, get items from texts</td></tr><tr><td>POST</td><td><code>/followups/done</code></td><td>App</td><td>Tick an item off</td></tr><tr><td>POST</td><td><code>/signal</code></td><td>App</td><td>Leaving / arrived signals</td></tr><tr><td>POST</td><td><code>/messages</code></td><td>Mac, Shortcuts</td><td>Texts in</td></tr><tr><td>GET</td><td><code>/memories</code>, POST <code>/memories/delete</code></td><td>Hub page</td><td>Memory manager</td></tr><tr><td>POST</td><td><code>/journal/run</code></td><td>Hub page</td><td>Write the journal now</td></tr><tr><td>GET</td><td><code>/signals</code></td><td>Hub page</td><td>Recent movements</td></tr><tr><td>GET</td><td><code>/</code>, <code>/health</code>, <code>/diag</code></td><td>You, Claude</td><td>Hub page, status, diagnostics (no content)</td></tr></tbody></table></div>
+<p>All except <code>/</code>, <code>/health</code> and <code>/diag</code> need the hub passphrase.</p>
+<h2>Where data lives</h2>
+<div class="table"><table><thead><tr><th>Data</th><th>Where</th><th>Kept</th></tr></thead><tbody><tr><td>Places, settings, activity, chat turns</td><td>iPhone app storage</td><td>On the phone</td></tr><tr><td>Calendar, contacts</td><td>iPhone</td><td>Read when needed, never stored on the hub</td></tr><tr><td>Memory (profile, notes, journal)</td><td>Cloudflare KV</td><td>Until deleted (≤5,000)</td></tr><tr><td>Texts with Sam, items from texts</td><td>Cloudflare KV</td><td>Last 1,000 messages; open items + last 100 closed</td></tr><tr><td>Signals, briefing, diagnostics</td><td>Cloudflare KV</td><td>Last 200 / 7 days / 40</td></tr><tr><td>Secrets (Claude key, passphrase)</td><td>Cloudflare dashboard</td><td>Never in code or chat</td></tr></tbody></table></div>
+<h2>Running costs</h2>
+<div class="table"><table><thead><tr><th>What</th><th>Cost</th></tr></thead><tbody><tr><td>Cloudflare Workers, KV, crons, Workers AI voice</td><td>Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Smith uses the iPhone voice</td></tr><tr><td>Expo builds, updates, push</td><td>Free</td></tr><tr><td>Open-Meteo weather</td><td>Free</td></tr><tr><td>Claude Sonnet 5.5</td><td>Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search</td></tr><tr><td>Apple Developer Program</td><td>$99/year</td></tr></tbody></table></div>
+</main>
