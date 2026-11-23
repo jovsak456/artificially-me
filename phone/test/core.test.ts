@@ -73,7 +73,7 @@ test('duplicate events for the same presence are ignored', () => {
   const s1 = planEvent('exit', 'home', places, settings, EMPTY_STATE, T).state;
   const again = planEvent('exit', 'home', places, settings, s1, T + 1000);
   assert.equal(again.signal, null);
-  assert.match(again.log, /duplicate/);
+  assert.equal(again.log, ''); // repeats aren't shown in Activity
 });
 
 test('boundary bounce within the cooldown does not resend', () => {
@@ -404,4 +404,11 @@ test('items from texts: kinds, plan lead times and calendar events', () => {
   assert.deepEqual(followupEvent(plan), { type: 'add_event', title: "Dinner at Mom's", start: '2026-11-28T18:30', durationMinutes: 60, allDay: false, location: "Mom's house" });
   assert.equal(followupEvent(info), null);
   assert.equal(followupTitle(plan), 'Plan with Sam');
+});
+
+test('Activity shows what happened in plain words, nothing for quiet arrivals or repeats', () => {
+  assert.equal(planEvent('enter', 'shop', places, settings, EMPTY_STATE, T).log, 'Arrived at Shop: reminded you: Buy milk, told your hub');
+  assert.equal(planEvent('exit', 'home', places, settings, EMPTY_STATE, T).log, 'Left Home: told your hub');
+  assert.equal(planEvent('enter', 'home', places, settings, EMPTY_STATE, T).log, ''); // nothing to do on arriving home
+  assert.equal(planEvent('exit', 'nowhere', places, settings, EMPTY_STATE, T).log, '');
 });
