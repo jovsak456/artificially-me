@@ -1,6 +1,6 @@
 // Where the hub keeps its data. In memory for local runs, Cloudflare KV in the cloud.
 // - signals:   recent location signals from the phone
-// - memories:  Smith's memory of the user (see memory.js)
+// - memories:  Beatrix's memory of the user (see memory.js)
 // - exchanges: recent questions and answers, waiting to be summarised into the journal
 import { MAX_CORE, MAX_MEMORIES, MAX_TEXT, search } from './memory.js';
 
@@ -84,7 +84,7 @@ function listStore(getList, putList) {
       if (tz && tz !== current) await putList('timezone', [tz]);
     },
 
-    // --- texts with one contact, and the follow-ups Smith keeps from them
+    // --- texts with one contact, and the follow-ups Beatrix keeps from them
     async getConversation() {
       return getList('conversation');
     },

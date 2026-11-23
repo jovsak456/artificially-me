@@ -1,5 +1,5 @@
 #!/bin/bash
-# Smith: install the Mac messages sync. Run in Terminal:
+# Beatrix: install the Mac messages sync. Run in Terminal:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
 # Safe to run again to change settings. Remove with: bash ~/.smith/uninstall.sh
 set -euo pipefail
@@ -9,8 +9,8 @@ RAW="https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac"
 PLIST="$HOME/Library/LaunchAgents/com.smith.messages.plist"
 LABEL="com.smith.messages"
 
-echo "Smith: messages sync for your Mac"
-echo "This reads your texts with one person from the Messages app and sends them to your Smith hub."
+echo "Beatrix: messages sync for your Mac"
+echo "This reads your texts with one person from the Messages app and sends them to your Beatrix hub."
 echo
 
 mkdir -p "$DIR"
@@ -21,7 +21,7 @@ read -r -p "Hub address [https://smith-hub.smith-hub.workers.dev]: " HUB
 HUB="${HUB:-https://smith-hub.smith-hub.workers.dev}"
 read -r -s -p "Hub passphrase (SMITH_TOKEN; typing is hidden): " TOKEN
 echo
-read -r -p "Her name, as Smith should say it (e.g. Sam): " CONTACT
+read -r -p "Her name, as Beatrix should say it (e.g. Sam): " CONTACT
 read -r -p "Her phone number(s) and/or Apple ID email, comma-separated: " HANDLES
 
 /usr/bin/osascript -l JavaScript - "$HUB" "$TOKEN" "$CONTACT" "$HANDLES" "$DIR/config.json" <<'JXA'
@@ -61,7 +61,7 @@ cat > "$DIR/uninstall.sh" <<UNINSTALL
 launchctl bootout gui/\$(id -u)/$LABEL 2>/dev/null || true
 rm -f "$PLIST"
 rm -rf "$DIR"
-echo "Smith messages sync removed."
+echo "Beatrix messages sync removed."
 UNINSTALL
 chmod +x "$DIR/uninstall.sh"
 

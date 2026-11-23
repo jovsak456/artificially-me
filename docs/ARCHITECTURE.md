@@ -1,18 +1,18 @@
-# Smith: how it fits together
+# Beatrix: how it fits together
 
-The map of Smith: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
+The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-23 (project map added; voice falls back instantly when Cloudflare's free daily voice allowance is used up)._
+_Last updated: 2026-11-23 (renamed Smith → Beatrix, "Bee"; iPhone voice Serena Premium by default; Neptune and other cloud voices optional)._
 
 ## 1. The parts and how they connect
 
 ```mermaid
 flowchart TB
-  subgraph PHONE["📱 iPhone: Smith app (Expo / React Native)"]
+  subgraph PHONE["📱 iPhone: Beatrix app (Expo / React Native)"]
     UI["Home screen<br/>Talk · Briefing · From Sam · Places · Activity"]
     GEO["Geofencing<br/>(background location)"]
     STT["Speech recognition<br/>(on-device)"]
-    PLAY["Voice playback<br/>(Neptune, iPhone voice fallback)"]
+    PLAY["Voice<br/>(iPhone Serena Premium;<br/>optional cloud voice)"]
     CAL["Calendar"]
     CON["Contacts"]
     NOTI["Notifications<br/>(local + push)"]
@@ -26,7 +26,7 @@ flowchart TB
 
   SC["📲 iPhone Shortcuts<br/>'message from Sam' automation"]
 
-  subgraph CF["☁️ Cloudflare (free plan): Smith hub"]
+  subgraph CF["☁️ Cloudflare (free plan): Beatrix hub"]
     HUB["Worker: hub/src/app.js"]
     KV[("KV storage<br/>memory, texts, items,<br/>signals, briefing, diag")]
     AI["Workers AI<br/>Deepgram Aura 2 voice"]
@@ -63,17 +63,17 @@ flowchart TB
 
 | Part | Where | What it does |
 |---|---|---|
-| Smith app | `phone/` | Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings |
-| Smith hub | `hub/` on Cloudflare Workers | Smith's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal |
+| Beatrix app | `phone/` | Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings |
+| Beatrix hub | `hub/` on Cloudflare Workers | Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal |
 | Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact from Messages to the hub |
 | Shortcuts automation | iPhone Shortcuts (setup in `docs/TEXTS.md`) | Forwards her new texts to the hub instantly |
 
-## 2. Talking to Smith
+## 2. Talking to Beatrix
 
 ```mermaid
 sequenceDiagram
   actor You
-  participant App as Smith app
+  participant App as Beatrix app
   participant Hub as Hub (/ask)
   participant C as Claude Sonnet 5.5
   participant V as Workers AI voice
@@ -99,7 +99,7 @@ sequenceDiagram
   end
 ```
 
-Smith's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).
+Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).
 
 ## 3. Arriving at or leaving a place
 
@@ -111,7 +111,7 @@ flowchart TD
   P -->|signal on| S["POST /signal to hub<br/>(retried if offline)"]
   P -->|text on| T["'Text Sam?' notification →<br/>tap → Messages, ready to send"]
   G -->|arrival| F["items from texts tied to this place<br/>→ notification"]
-  R & S & T & F --> A["Activity: what Smith did"]
+  R & S & T & F --> A["Activity: what Beatrix did"]
 ```
 
 ## 4. Texts with Sam → never miss a time or place
@@ -126,7 +126,7 @@ flowchart TD
   CR["Cron every 5 min"] --> DUE{"time to remind?<br/>plans: lead time before<br/>tasks: at the time"}
   ITEMS --> DUE --> PD["Push reminder"]
   ITEMS --> SYNC["App /sync →<br/>From Sam card · + Add to calendar<br/>arrival reminders at the place"]
-  ITEMS --> CTX["Smith mentions them in answers<br/>and the morning briefing"]
+  ITEMS --> CTX["Beatrix mentions them in answers<br/>and the morning briefing"]
 ```
 
 ## 5. Morning briefing
@@ -134,7 +134,7 @@ flowchart TD
 ```mermaid
 sequenceDiagram
   participant N as 07:30 notification
-  participant App as Smith app
+  participant App as Beatrix app
   participant Hub as Hub (/briefing)
   participant W as Open-Meteo
   participant C as Claude
@@ -179,7 +179,7 @@ flowchart LR
 
 | Method | Path | Used by | Purpose |
 |---|---|---|---|
-| POST | `/ask` | App | Talk to Smith (Claude + tools) |
+| POST | `/ask` | App | Talk to Beatrix (Claude + tools) |
 | GET | `/speak` | App | Text → Neptune MP3 |
 | POST | `/briefing` | App | Morning briefing (cached per day) |
 | POST | `/sync` | App | Share places + push token, get items from texts |
@@ -208,7 +208,7 @@ All except `/`, `/health` and `/diag` need the hub passphrase.
 
 | What | Cost |
 |---|---|
-| Cloudflare Workers, KV, crons, Workers AI voice | Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Smith uses the iPhone voice |
+| Cloudflare Workers, KV, crons, Workers AI voice | Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Beatrix uses the iPhone voice |
 | Expo builds, updates, push | Free |
 | Open-Meteo weather | Free |
 | Claude Sonnet 5.5 | Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search |

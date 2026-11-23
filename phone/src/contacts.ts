@@ -5,7 +5,7 @@ import { looksLikeNumber } from './core';
 const MOBILE = /mobile|iphone|cell/i;
 
 /**
- * Turn what Smith heard ("Sam", "+1 555…") into a phone number using the iPhone's Contacts.
+ * Turn what Beatrix heard ("Sam", "+1 555…") into a phone number using the iPhone's Contacts.
  * Returns null if no contact with a phone number matches (or access was refused).
  */
 export async function resolveRecipient(recipient: string): Promise<{ number: string; name: string } | null> {

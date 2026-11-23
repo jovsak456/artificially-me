@@ -1,11 +1,11 @@
-// Nightly journal: once a day Smith looks back at what you talked about and where you went,
+// Nightly journal: once a day Beatrix looks back at what you talked about and where you went,
 // writes a short journal entry, and saves any lasting facts it noticed.
 import { MODEL } from './smith.js';
 import { describeCore } from './memory.js';
 
 const MAX_NEW_MEMORIES = 5;
 
-export const JOURNAL_PROMPT = `You keep a private journal for Smith, a personal voice assistant, about its user.
+export const JOURNAL_PROMPT = `You keep a private journal for Beatrix, a personal voice assistant, about its user.
 From the day's conversations and location events, write:
 1. entry: a short journal entry (two to five plain sentences) about what the user did, asked, planned or cared about today. Write in the third person ("Asked about…", "Went to the gym in the morning"). Include names, places and times that might be useful to remember later. No speculation, no judgments.
 2. new_memories: up to five lasting facts worth remembering beyond today that are not already in the core profile, e.g. preferences, people, plans with dates. Set core true only for essentials (name, close people, diet, health, home/work, routines). Leave the list empty if nothing new and lasting came up.
@@ -39,7 +39,7 @@ function when(iso, timeZone) {
 }
 
 export function buildJournalRequest({ exchanges, signals, memories, timeZone }) {
-  const talk = exchanges.map((e) => `[${when(e.at, timeZone)}] User: ${e.q}\nSmith: ${e.a}`).join('\n\n') || '(no conversations)';
+  const talk = exchanges.map((e) => `[${when(e.at, timeZone)}] User: ${e.q}\nBeatrix: ${e.a}`).join('\n\n') || '(no conversations)';
   const moves = signals
     .map((s) => `[${when(s.timestamp, timeZone)}] ${s.event === 'leaving' ? 'Left' : 'Arrived at'} ${s.place?.name ?? 'a place'}`)
     .join('\n') || '(no location events)';

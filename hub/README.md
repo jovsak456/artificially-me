@@ -1,8 +1,8 @@
-# Smith hub
+# Beatrix hub
 
-The always-on part of Smith. The phone app talks to it to:
+The always-on part of Beatrix. The phone app talks to it to:
 
-- **ask Smith** (`POST /ask`): your question goes to Claude (Sonnet 5.5) with Smith's personality, and the reply comes back to be spoken;
+- **ask Beatrix** (`POST /ask`): your question goes to Claude (Sonnet 5.5) with Beatrix's personality, and the reply comes back to be spoken;
 - **report location signals** (`POST /signal`): "leaving Home", "arrived at Gym".
 
 The same code runs in two places:
@@ -21,7 +21,7 @@ The only running cost is Claude usage, billed per question by Anthropic.
 | `POST` | `/ask` | token | `{ "text": "…", "history": [{ "role": "user"\|"assistant", "text": "…" }], "localTime": "…" }` → `{ "reply": "…" }` |
 | `POST` | `/signal` | token | Location signal (format below) |
 | `GET` | `/signals` | token | Recent signals as JSON |
-| `GET` | `/memories` | token | Everything Smith remembers; `?q=words` searches notes and journal |
+| `GET` | `/memories` | token | Everything Beatrix remembers; `?q=words` searches notes and journal |
 | `POST` | `/memories/delete` | token | `{ "id": "m12" }` |
 | `GET` | `/speak` | token | `?text=…&voice=neptune` → MP3 in that voice (Deepgram Aura 2 on Workers AI) |
 | `POST` | `/briefing` | token | `{ localDate, localTime, latitude?, longitude?, units, places, trackingOn, refresh? }` → today's spoken briefing (cached per day) |
@@ -38,7 +38,7 @@ The only running cost is Claude usage, billed per question by Anthropic.
 2. `npm run deploy`
 3. In the Cloudflare dashboard → **Workers & Pages → smith-hub → Settings → Variables and Secrets**, add two **Secrets**:
    - `ANTHROPIC_API_KEY`: your Claude API key from console.anthropic.com
-   - `SMITH_TOKEN`: a long passphrase; enter the same one in the Smith app's settings
+   - `SMITH_TOKEN`: a long passphrase; enter the same one in the Beatrix app's settings
 
 ## Run locally
 
@@ -62,7 +62,7 @@ Extra options for local runs: `ON_SIGNAL` (a shell command run per signal, detai
 }
 ```
 
-## Smith's memory
+## Beatrix's memory
 
 `src/memory.js` and `src/stores.js`. Three kinds, all in Workers KV:
 
@@ -72,7 +72,7 @@ Extra options for local runs: `ON_SIGNAL` (a shell command run per signal, detai
 
 Questions marked `private` by the app are answered but never written to the journal.
 
-## Smith's personality
+## Beatrix's personality
 
 `src/smith.js` holds the system prompt, model and request settings. Keep the system prompt free of dates and other per-request values so it can be cached; the user's local time is added to each question instead.
 
