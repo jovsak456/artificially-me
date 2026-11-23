@@ -34,6 +34,7 @@ import {
   smsUrl,
   looksLikeNumber,
   type TextWhen,
+  type Followup,
   applyActions,
   type Place,
   type Settings,
@@ -52,6 +53,8 @@ import { Briefing } from './src/Briefing';
 import { applyCalendarActions } from './src/calendar';
 import { resolveRecipient } from './src/contacts';
 import { findPlace } from './src/geocode';
+import { completeFollowup, loadFollowups, syncFollowups } from './src/followups';
+import { Followups } from './src/Followups';
 import * as Notifications from 'expo-notifications';
 import { Linking } from 'react-native';
 import { flushOutbox, postSignal } from './src/signals';
@@ -92,6 +95,8 @@ function Main() {
   const [monitoring, setMonitoring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [followups, setFollowups] = useState<Followup[]>([]);
+  const [contact, setContact] = useState('');
 
   // A tapped "Text Sam?" notification opens Messages with the text filled in. The hook also
   // catches the tap that launched the app from closed; the ref stops it being handled twice.
@@ -121,8 +126,27 @@ function Main() {
     setLog(l);
     setQueued(o.length);
     setMonitoring(active);
+    const f = await loadFollowups();
+    setFollowups(f.followups);
+    setContact(f.contact);
     setLoaded(true);
     return { places: p, settings: s, active };
+  }, []);
+
+  // Requests from texts: fetch from the hub (at most once a minute), and re-arm geofences
+  // when the set of places with requests changes.
+  const lastSync = useRef(0);
+  const syncNow = useCallback(async (s: Settings, p: Place[], force = false) => {
+    if (!force && Date.now() - lastSync.current < 60_000) return;
+    lastSync.current = Date.now();
+    const before = new Set((await loadFollowups()).followups.map((f) => f.placeId).filter(Boolean));
+    const data = await syncFollowups(s, p);
+    if (!data) return;
+    setFollowups(data.followups);
+    setContact(data.contact);
+    const after = new Set(data.followups.map((f) => f.placeId).filter(Boolean));
+    const changed = before.size !== after.size || [...after].some((id) => !before.has(id));
+    if (changed && (await isMonitoringActive())) await startMonitoring(p).catch(() => 0);
   }, []);
 
   // Initial load, plus refresh when returning to the app or when the background task changes data.
@@ -137,12 +161,14 @@ function Main() {
       }
       await flushOutbox(s);
       await scheduleBriefing(s).catch(() => {});
+      await syncNow(s, p, true);
       await reload();
     })();
     const sub = AppState.addEventListener('change', async (st) => {
       if (st === 'active') {
-        const { settings: s } = await reload();
+        const { settings: s, places: p } = await reload();
         await flushOutbox(s);
+        await syncNow(s, p);
         await reload();
       }
     });
@@ -151,7 +177,7 @@ function Main() {
       sub.remove();
       off();
     };
-  }, [reload]);
+  }, [reload, syncNow]);
 
   const persistPlaces = async (next: Place[]) => {
     setPlaces(next);
@@ -306,11 +332,22 @@ function Main() {
 
       <Briefing settings={settings} places={places} trackingOn={monitoring} />
 
+      <Followups
+        followups={followups}
+        contact={contact}
+        places={places}
+        onDone={async (id) => {
+          setFollowups((list) => list.filter((f) => f.id !== id));
+          if (!(await completeFollowup(settings, id))) Alert.alert("Couldn't reach the hub", 'Try ticking it off again in a moment.');
+        }}
+      />
+
       <Talk
         settings={settings}
         places={places}
         trackingOn={monitoring}
         onActions={applySmithActions}
+        onAnswered={() => void syncNow(settings, places, true)}
         onHoldChange={setHoldingTalk}
       />
 

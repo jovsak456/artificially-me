@@ -365,3 +365,28 @@ test('Smith can add a place found by search; unfound searches leave a note', () 
   assert.equal(missing.places.length, 0);
   assert.match(missing.notes[0], /couldn't find "Target on Main Street"/);
 });
+
+import { parseFollowups, followupDue, followupPlaceIds, followupTitle } from '../src/core.ts';
+
+test('follow-ups from texts: parsed, due times local, their places watched for arrival', () => {
+  const f = parseFollowups([
+    { id: 'f1', text: 'Pick up milk', from: 'Sam', due: '', placeId: 'shop' },
+    { id: 'f2', text: 'Call the plumber', from: 'Sam', due: '2026-11-24T09:00', placeId: '' },
+    { id: '', text: 'no id' },
+    'junk',
+  ]);
+  assert.deepEqual(f.map((x) => x.id), ['f1', 'f2']);
+  const due = followupDue(f[1])!;
+  assert.deepEqual([due.getDate(), due.getHours(), due.getMinutes()], [24, 9, 0]);
+  assert.equal(followupDue(f[0]), null);
+  assert.deepEqual([...followupPlaceIds(f)], ['shop']);
+  assert.equal(followupTitle(f[0]), 'Sam asked');
+  assert.equal(followupTitle({ from: '' }), 'From your texts');
+
+  // A place with nothing else set up is still watched for arrival when a request is tied to it.
+  const plainShop = newPlace({ id: 'shop', name: 'Shop', latitude: 1, longitude: 1, task: '', signalOnArrive: false });
+  assert.equal(regionsFor([plainShop]).length, 0);
+  const r = regionsFor([plainShop], followupPlaceIds(f));
+  assert.deepEqual([r.length, r[0].notifyOnEnter, r[0].notifyOnExit], [1, true, false]);
+  assert.equal(regionsFor([{ ...plainShop, enabled: false }], followupPlaceIds(f)).length, 0);
+});

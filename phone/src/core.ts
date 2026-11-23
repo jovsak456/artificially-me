@@ -177,17 +177,21 @@ export function hasText(p: Pick<Place, 'textWhen' | 'textTo' | 'textMessage'>): 
   return Boolean(p.textWhen && p.textTo?.trim() && p.textMessage?.trim());
 }
 
-/** Geofence regions to register with the OS, capped at the platform limit. */
-export function regionsFor(places: Place[]) {
+/**
+ * Geofence regions to register with the OS, capped at the platform limit.
+ * `alsoArrive`: places to watch for arrival anyway (they have requests from texts).
+ */
+export function regionsFor(places: Place[], alsoArrive: Set<string> = new Set()) {
   return places
-    .filter(isMonitored)
+    .filter((p) => isMonitored(p) || (p.enabled && alsoArrive.has(p.id)))
     .slice(0, MAX_REGIONS)
     .map((p) => ({
       identifier: p.id,
       latitude: p.latitude,
       longitude: p.longitude,
       radius: p.radius,
-      notifyOnEnter: (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive || (hasText(p) && p.textWhen === 'arrive'),
+      notifyOnEnter:
+        (p.remindOnArrive && p.task.trim().length > 0) || p.signalOnArrive || (hasText(p) && p.textWhen === 'arrive') || alsoArrive.has(p.id),
       notifyOnExit: p.signalOnLeave || (hasText(p) && p.textWhen === 'leave'),
     }));
 }
@@ -234,7 +238,7 @@ export function normalizeHubUrl(url: string): string {
 }
 
 /** Full URL of a hub endpoint, or '' when no hub is set. */
-export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing' | '/speak'): string {
+export function hubEndpoint(settings: Pick<Settings, 'hubUrl'>, path: '/signal' | '/ask' | '/briefing' | '/speak' | '/sync' | '/followups/done'): string {
   const base = normalizeHubUrl(settings.hubUrl);
   return base ? base + path : '';
 }
@@ -730,4 +734,43 @@ export function pickNearest<T extends { latitude: number; longitude: number }>(
   if (!candidates.length) return null;
   if (!here) return candidates[0];
   return candidates.reduce((best, c) => (distanceMeters(c, here) < distanceMeters(best, here) ? c : best));
+}
+
+// ---------------------------------------------------------------------------
+// Requests from texts ("follow-ups"), kept by the hub
+
+export interface Followup {
+  id: string;
+  text: string;
+  /** Who asked, e.g. "Sam". */
+  from: string;
+  /** Local "YYYY-MM-DDTHH:MM", or ''. */
+  due: string;
+  /** Place where it gets done, or ''. */
+  placeId: string;
+}
+
+/** Keep only well-formed follow-ups from the hub. */
+export function parseFollowups(raw: unknown): Followup[] {
+  if (!Array.isArray(raw)) return [];
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  return raw
+    .filter((f) => f && typeof f === 'object' && str((f as Followup).id) && str((f as Followup).text))
+    .slice(0, 100)
+    .map((f: Followup) => ({ id: f.id, text: f.text.slice(0, 200), from: str(f.from).slice(0, 60), due: str(f.due), placeId: str(f.placeId) }));
+}
+
+/** When a follow-up is due, as a local Date; null if it has no time. */
+export function followupDue(f: Pick<Followup, 'due'>): Date | null {
+  return f.due ? eventTimes({ start: f.due, durationMinutes: 0, allDay: false })?.startDate ?? null : null;
+}
+
+/** Places that should be watched for arrival because a request is tied to them. */
+export function followupPlaceIds(followups: Followup[]): Set<string> {
+  return new Set(followups.map((f) => f.placeId).filter(Boolean));
+}
+
+/** Notification text for a request, e.g. "Sam asked: Pick up milk". */
+export function followupTitle(f: Pick<Followup, 'from'>): string {
+  return f.from ? `${f.from} asked` : 'From your texts';
 }

@@ -4,11 +4,12 @@
 import { MODEL, describePlaces } from './smith.js';
 import { describeCore, day } from './memory.js';
 import { describeCalendar, eventsOn, parseCalendar } from './calendar.js';
+import { describeFollowups } from './messages.js';
 
 export const BRIEFING_PROMPT = `You are Smith, a calm, warm personal voice assistant, giving your user their morning briefing.
 Your words are read aloud, so write plain spoken sentences only: no lists, markdown, emoji or URLs. Spell out what should be said aloud ("seventy-two degrees").
 Keep it to about four to seven sentences, under a minute aloud. Start with a greeting that fits the time of day and uses their name if you know it.
-Cover, only where there's something worth saying: the weather and whether to take a jacket or umbrella; today's calendar, mentioning the first event and anything unusual (don't read out a long list); their reminders for today (places and tasks); plans or dates in memory that fall today or soon; a brief, useful callback to yesterday from the journal.
+Cover, only where there's something worth saying: the weather and whether to take a jacket or umbrella; today's calendar, mentioning the first event and anything unusual (don't read out a long list); open requests from their texts, especially anything due today; their reminders for today (places and tasks); plans or dates in memory that fall today or soon; a brief, useful callback to yesterday from the journal.
 Don't invent anything that isn't in the information given. If there's little to say, keep it short and friendly. End with a short, natural sign-off.`;
 
 // WMO weather codes as plain words.
@@ -53,7 +54,7 @@ export function todayQuery(localDate) {
   return `${weekday} ${month} ${d.getUTCDate()} ${localDate} today tomorrow`;
 }
 
-export function buildBriefingRequest({ memories, plans, places, trackingOn, signals, localTime, weather, todayEvents, timeZone = '' }) {
+export function buildBriefingRequest({ memories, plans, places, trackingOn, signals, localTime, weather, todayEvents, timeZone = '', followups = [] }) {
   const journal = memories.filter((m) => m.kind === 'journal').slice(-2);
   const parts = [
     `It is ${localTime || 'morning'} for the user.`,
@@ -62,6 +63,7 @@ export function buildBriefingRequest({ memories, plans, places, trackingOn, sign
     plans.length ? `Possibly relevant notes:\n${plans.map((m) => `- (${day(m.at)}) ${m.text}`).join('\n')}` : '',
     journal.length ? `Recent journal:\n${journal.map((m) => `- ${day(m.at)}: ${m.text}`).join('\n')}` : 'No journal entries yet.',
     describeCalendar(todayEvents, timeZone, "Today's calendar"),
+    describeFollowups(followups, places),
     describePlaces(places, trackingOn),
     signals.length
       ? `Latest movements:\n${signals.map((s) => `- ${s.timestamp}: ${s.event === 'leaving' ? 'left' : 'arrived at'} ${s.place?.name}`).join('\n')}`
@@ -98,6 +100,7 @@ export async function getBriefing(anthropic, store, input, fetchImpl = fetch) {
     buildBriefingRequest({
       memories, plans, places: input.places, trackingOn: input.trackingOn, signals, localTime: input.localTime, weather,
       todayEvents: eventsOn(input.calendar, localDate, input.timeZone), timeZone: input.timeZone,
+      followups: await store.getFollowups(),
     }),
   );
   const text =

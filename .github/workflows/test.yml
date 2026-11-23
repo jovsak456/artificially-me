@@ -35,3 +35,13 @@ jobs:
           cache-dependency-path: hub/package-lock.json
       - run: npm ci
       - run: npm test
+
+  mac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test mac/test.js
+      - run: bash -n mac/install.sh

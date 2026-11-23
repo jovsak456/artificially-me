@@ -2,6 +2,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { day, describeCore, describeRecent } from './memory.js';
 import { calendarToolToAction, describeCalendar, parseCalendar } from './calendar.js';
+import { describeFollowups } from './messages.js';
 
 export const MODEL = 'claude-sonnet-5-5';
 
@@ -45,6 +46,10 @@ Calendar:
 - Each question comes with the user's calendar for the next seven days, in their local time, from the calendars on their iPhone. Use it to answer questions about their schedule and free time.
 - Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
 - You can't change or delete existing events yet; if asked, say so.
+
+Requests from texts:
+- If the user has connected their texts with someone (usually their partner), you see the open requests from those texts with each question. Bring them up when relevant ("while you're out, Sam asked you to pick up milk"), and in the morning briefing.
+- When the user says one is done or no longer needed, use complete_followup.
 
 Looking things up:
 - You can search the web with web_search. Use it when the answer depends on current or local information you can't know reliably: news, opening hours, prices, weather beyond today, sports, events, facts you're unsure of. Don't search for things you already know well or for small talk.
@@ -202,6 +207,15 @@ export const TOOLS = [
     }),
   },
   {
+    name: 'complete_followup',
+    description: 'Mark an open request from texts as done, or drop it if no longer needed.',
+    strict: true,
+    input_schema: strictObject({
+      followup_id: { type: 'string', description: 'id of the request, e.g. "f3"' },
+      status: { type: 'string', enum: ['done', 'dropped'] },
+    }),
+  },
+  {
     name: 'add_calendar_event',
     description: "Add an event to the user's default iPhone calendar.",
     strict: true,
@@ -325,12 +339,13 @@ export function toolToAction(name, input, places) {
 }
 
 /** Build the Messages API request for one question. */
-export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [], calendar, timeZone = '' }, messagesOverride) {
+export function buildRequest({ text, history, localTime, places = [], trackingOn = false, memories = [], calendar, timeZone = '', followups = [], knownPlaces = [] }, messagesOverride) {
   const messages = history.map((h) => ({ role: h.role, content: h.text }));
   const context = [
     localTime ? `It is now ${localTime} for the user.` : '',
     describeRecent(memories),
     describeCalendar(calendar, timeZone),
+    describeFollowups(followups, places.length ? places : knownPlaces),
     describePlaces(places, trackingOn),
   ]
     .filter(Boolean)
@@ -377,6 +392,15 @@ export async function runMemoryTool(name, input, store) {
     if (!memory) return { error: `There is no memory with id ${input?.memory_id}.` };
     return { result: `Forgot ${memory.id}: ${memory.text}` };
   }
+  if (name === 'complete_followup') {
+    const list = await store.getFollowups();
+    const f = list.find((x) => x.id === input?.followup_id && x.status === 'open');
+    if (!f) return { error: `There is no open request with id ${input?.followup_id}.` };
+    f.status = input.status === 'dropped' ? 'dropped' : 'done';
+    f.updatedAt = new Date().toISOString();
+    await store.saveFollowups(list);
+    return { result: `Marked "${f.text}" as ${f.status}.` };
+  }
   if (name === 'recall') {
     const query = typeof input?.query === 'string' ? input.query : '';
     const found = await store.searchMemories(query, 8);
@@ -390,7 +414,9 @@ export async function runAsk(anthropic, parsed, store) {
   const places = parsed.places.map((p) => ({ ...p })); // working copy the tools update
   const actions = [];
   const memories = store ? await store.listMemories() : [];
-  const first = buildRequest({ ...parsed, memories });
+  const followups = store ? await store.getFollowups() : [];
+  const knownPlaces = store && !parsed.places.length ? await store.getPlacesSnapshot() : [];
+  const first = buildRequest({ ...parsed, memories, followups, knownPlaces });
   const messages = [...first.messages];
   let response;
   for (let round = 0; round < MAX_ROUNDS; round++) {

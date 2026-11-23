@@ -15,6 +15,7 @@ export function Talk({
   trackingOn,
   onActions,
   onHoldChange,
+  onAnswered,
 }: {
   settings: Settings;
   places: Place[];
@@ -22,6 +23,7 @@ export function Talk({
   /** Apply Smith's reminder changes; resolves with notes about anything that couldn't be done. */
   onActions: (actions: SmithAction[]) => Promise<string[]>;
   onHoldChange?: (holding: boolean) => void;
+  onAnswered?: () => void;
 }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -62,9 +64,10 @@ export function Talk({
       setTurns(withReply);
       void saveChat(withReply);
       setPhase('idle');
+      onAnswered?.();
       void say(reply, settings);
     },
-    [settings, places, trackingOn, onActions, privateMode],
+    [settings, places, trackingOn, onActions, privateMode, onAnswered],
   );
 
   useSpeechRecognitionEvent('result', (e) => {

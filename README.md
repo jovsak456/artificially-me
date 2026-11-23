@@ -8,6 +8,7 @@ Smith is a personal assistant — my own take on a "Jarvis" — built a piece at
 |---|---|---|
 | [`phone/`](phone) | **Smith for iPhone** (Expo / React Native). Today: location skills — reminds you of a task when you arrive somewhere, tells the hub when you leave or arrive. | Built; waiting on Apple Developer membership for the first iPhone build |
 | [`hub/`](hub) | **Smith hub** — the always-on server that other parts of Smith talk to. Today: receives location signals, shows them live, runs a command per signal. | Built; runs anywhere with Node 20+ |
+| [`mac/`](mac) | **Smith on your Mac**: sends texts with one person to the hub so Smith can follow up on requests ([docs/TEXTS.md](docs/TEXTS.md)). | Built |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | The plan: what Smith needs and in which order. | Living document |
 
 ```
