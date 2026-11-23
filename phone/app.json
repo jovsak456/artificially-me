@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smith",
     "slug": "location-reminders",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -42,7 +42,12 @@
           "motionUsagePermission": false
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "mode": "production"
+        }
+      ],
       [
         "expo-speech-recognition",
         {

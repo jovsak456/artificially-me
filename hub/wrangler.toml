@@ -12,9 +12,9 @@ keep_vars = true
 binding = "SMITH_KV"
 id = "68fbe587208c462791021ea438f3fed2"
 
-# Nightly journal at 09:00 UTC (early morning in the Americas).
+# Nightly journal at 09:00 UTC (early morning in the Americas); every 5 minutes: push due follow-ups.
 [triggers]
-crons = ["0 9 * * *"]
+crons = ["0 9 * * *", "*/5 * * * *"]  # journal; due follow-ups
 
 # Workers AI (text-to-speech for Smith's voice)
 [ai]

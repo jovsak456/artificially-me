@@ -28,7 +28,7 @@ Expo SDK 58 is newer than your training data: check installed type definitions i
 - Live at https://smith-hub.smith-hub.workers.dev (allowed in this environment's network). `GET /health` shows `{ok, brain, voice, locked}`.
 - Deploy: `cd hub && CLOUDFLARE_API_TOKEN=proxy-injected WRANGLER_SEND_METRICS=false npx wrangler@4.166.0 deploy` (token injected by the proxy for api.cloudflare.com; account and KV ids are in `wrangler.toml`).
 - Workers AI is used through the `AI` binding (no token permission needed): Smith's voice is `@cf/deepgram/aura-2-en` (`src/voices.js`). The account can't use `@cf/deepgram/aura-2`.
-- Nightly cron (09:00 UTC) runs the journal (`src/journal.js`). The Cloudflare token has Workers + KV permissions only (no D1).
+- Crons: 09:00 UTC runs the journal (`src/journal.js`); every 5 minutes pushes due follow-ups (`src/push.js`, Expo push service, token stored by `POST /sync`). The Cloudflare token has Workers + KV permissions only (no D1).
 - Secrets `ANTHROPIC_API_KEY` and `SMITH_TOKEN` are set by the user in the Cloudflare dashboard; never ask for them in chat. `keep_vars = true` keeps them across deploys.
 
 ## Cost

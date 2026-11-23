@@ -9,6 +9,7 @@ import { runJournal, JOURNAL_SCHEMA } from './src/journal.js';
 import { fetchWeather, todayQuery } from './src/briefing.js';
 import { describeCalendar, eventsOn, calendarToolToAction } from './src/calendar.js';
 import { mergeMessages, applyFollowupUpdates, parseIngest, FOLLOWUP_SCHEMA } from './src/messages.js';
+import { zonedToUtc, pushDueFollowups, isPushToken } from './src/push.js';
 import { MODEL, REFUSAL_REPLY, buildRequest, parseAsk, toolToAction, MAX_ROUNDS } from './src/smith.js';
 
 const signal = (over = {}) => ({
@@ -642,4 +643,55 @@ test('a large first batch from the Mac is accepted', async () => {
 test('the iPhone shortcut can send one message without a list', () => {
   const p = parseIngest({ contact: 'Sam', text: 'Call me when you leave' });
   assert.deepEqual([p.contact, p.messages.length, p.messages[0].from], ['Sam', 1, 'them']);
+});
+
+// --- push notifications -----------------------------------------------------
+
+const TOKEN = 'ExponentPushToken[abcdefghij123456]';
+const expoPush = (sent, answer = 'ok') => async (url, init) => {
+  if (!url.startsWith('https://exp.host/')) return { ok: false };
+  sent.push(JSON.parse(init.body)[0]);
+  return { ok: true, json: async () => ({ data: [answer === 'ok' ? { status: 'ok', id: 'x' } : { status: 'error', details: { error: answer } }] }) };
+};
+
+test('local due times convert to UTC in the user\'s time zone, across DST', () => {
+  assert.equal(zonedToUtc('2026-11-24T09:00', 'America/Chicago').toISOString(), '2026-11-24T15:00:00.000Z'); // CST
+  assert.equal(zonedToUtc('2026-07-01T09:00', 'America/Chicago').toISOString(), '2026-07-01T14:00:00.000Z'); // CDT
+  assert.equal(zonedToUtc('2026-11-24T09:00', '').toISOString(), '2026-11-24T09:00:00.000Z');
+  assert.equal(zonedToUtc('tomorrow', 'UTC'), null);
+  assert.ok(isPushToken(TOKEN));
+  assert.ok(!isPushToken('hello'));
+});
+
+test('the phone registers for push; new requests are pushed once, due ones at their time', async () => {
+  const store = memoryStore();
+  await store.setTimeZone('America/Chicago');
+  const sent = [];
+  const claude = fakeClaude(() => textReply(JSON.stringify({ updates: [
+    { action: 'add', id: '', text: 'Pick up milk', due: '', place_id: '' },
+    { action: 'add', id: '', text: 'Call the plumber', due: '2026-11-24T09:00', place_id: '' },
+  ] })));
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: expoPush(sent) });
+  const sync = await (await app.handle(req('POST', '/sync', { token: 't', body: { pushToken: TOKEN } }))).json();
+  assert.equal(sync.push, true);
+
+  await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', text: 'Can you get milk? And call the plumber tomorrow at 9' } }));
+  assert.deepEqual(sent.map((n) => [n.to, n.title, n.body]), [[TOKEN, 'Sam asked', 'Pick up milk'], [TOKEN, 'Sam asked', 'Call the plumber']]);
+
+  // Not yet due (8:55 Chicago), then due (9:01), then already pushed.
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T14:55:00Z'), expoPush(sent)), 0);
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T15:01:00Z'), expoPush(sent)), 1);
+  assert.equal(sent.at(-1).body, 'Reminder: Call the plumber');
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T15:06:00Z'), expoPush(sent)), 0);
+});
+
+test('a deleted app stops pushes; failed sends are retried next time', async () => {
+  const store = memoryStore();
+  await store.setPushToken(TOKEN);
+  await store.saveFollowups([{ id: 'f1', text: 'x', due: '2026-11-24T09:00', status: 'open', createdAt: 'a', updatedAt: 'a' }]);
+  const sent = [];
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T09:01:00Z'), async () => ({ ok: false })), 0);
+  assert.equal((await store.getFollowups())[0].pushedDue, undefined); // will retry
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T09:02:00Z'), expoPush(sent, 'DeviceNotRegistered')), 0);
+  assert.equal(await store.getPushToken(), '');
 });

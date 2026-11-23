@@ -6,6 +6,7 @@ import { getBriefing, parseBriefing } from './briefing.js';
 import { runJournal } from './journal.js';
 import { DEFAULT_VOICE, MAX_SPEAK_TEXT, VOICES } from './voices.js';
 import { ingestMessages, parseIngest } from './messages.js';
+import { isPushToken, pushNewFollowups } from './push.js';
 
 const MAX_BODY = 64 * 1024;
 const EVENTS = new Set(['leaving', 'arrived']);
@@ -123,7 +124,10 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           const input = parseIngest(body);
           if (input.error) return json(400, { error: input.error });
           try {
-            return json(200, await ingestMessages(anthropic, store, input));
+            const result = await ingestMessages(anthropic, store, input);
+            // New requests reach the phone right away (if it has registered for push).
+            if (result.changed) await pushNewFollowups(store, fetchImpl).catch(() => 0);
+            return json(200, result);
           } catch (e) {
             const d = describeError(e);
             log(`messages failed: ${d.error}: ${e?.message ?? e}`);
@@ -138,8 +142,9 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           const places = parsePlaces(body?.places);
           if (places.error) return json(400, { error: places.error });
           if (places.places.length) await store.savePlacesSnapshot(places.places);
+          if (isPushToken(body?.pushToken)) await store.setPushToken(body.pushToken);
           const followups = (await store.getFollowups()).filter((f) => f.status === 'open');
-          return json(200, { followups, contact: await store.getContact() });
+          return json(200, { followups, contact: await store.getContact(), push: Boolean(await store.getPushToken()) });
         }
         case 'POST /followups/done': {
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
