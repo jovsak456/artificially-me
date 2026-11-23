@@ -1,13 +1,14 @@
 import * as Speech from 'expo-speech';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
-import { PITCH_RANGE, RATE_RANGE, clampVoice, hubEndpoint, rankVoices, speakUrl, type Settings, type VoiceOption } from './core';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PITCH_RANGE, RATE_RANGE, clampVoice, hubEndpoint, pickBeatrixVoice, rankVoices, speakUrl, type Settings, type VoiceOption } from './core';
 
-/** Longest we keep a background task alive waiting for Smith to finish talking. */
+/** Longest we keep a background task alive waiting for Beatrix to finish talking. */
 const MAX_SPEAK_MS = 20_000;
 
 function options(settings: Settings, withVoice: boolean): Speech.SpeechOptions {
   return {
-    language: 'en-US',
+    language: 'en-GB',
     pitch: clampVoice(settings.voicePitch, PITCH_RANGE),
     rate: clampVoice(settings.voiceRate, RATE_RANGE),
     // Let iOS manage its own audio session: it ducks music and works when the app is in the background.
@@ -17,7 +18,7 @@ function options(settings: Settings, withVoice: boolean): Speech.SpeechOptions {
 }
 
 /**
- * Say `text` and resolve when Smith has finished (or after a timeout), so a
+ * Say `text` and resolve when Beatrix has finished (or after a timeout), so a
  * background task isn't suspended mid-sentence. If the chosen voice is no
  * longer on the phone, fall back to the default voice.
  */
@@ -166,5 +167,27 @@ export async function listVoices(): Promise<VoiceOption[]> {
     return rankVoices(await Speech.getAvailableVoicesAsync());
   } catch {
     return [];
+  }
+}
+
+const BEATRIX_VOICE_KEY = 'lr.beatrixVoice';
+
+/**
+ * Once: move to Beatrix's iPhone voice (Serena Premium, or the best British female voice
+ * downloaded). Until a British voice is downloaded it keeps checking on each start.
+ * Returns the new settings, or null when nothing changed.
+ */
+export async function ensureBeatrixVoice(settings: Settings): Promise<Settings | null> {
+  try {
+    const done = await AsyncStorage.getItem(BEATRIX_VOICE_KEY);
+    if (done === 'serena') return null;
+    const voiceId = pickBeatrixVoice(await listVoices());
+    const isSerena = /Serena/.test(voiceId) && /premium/i.test(voiceId);
+    if (done === 'set' && !isSerena) return null; // already moved; nothing better yet
+    if (!voiceId && done === 'set') return null;
+    await AsyncStorage.setItem(BEATRIX_VOICE_KEY, isSerena ? 'serena' : 'set');
+    return { ...settings, cloudVoice: '', voiceId, voicePitch: 1.0, voiceRate: 0.95 };
+  } catch {
+    return null;
   }
 }

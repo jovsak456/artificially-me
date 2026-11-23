@@ -1,6 +1,6 @@
-// Smith's memory: what it knows about the user, in three kinds.
-//   core    – a short profile Smith always has in mind (name, people, diet, routines)
-//   note    – long-term facts Smith looks up with the recall tool when a question needs them
+// Beatrix's memory: what it knows about the user, in three kinds.
+//   core    – a short profile Beatrix always has in mind (name, people, diet, routines)
+//   note    – long-term facts Beatrix looks up with the recall tool when a question needs them
 //   journal – short daily summaries of what you talked about and where you went
 // Pure helpers only; storage lives in stores.js.
 
@@ -47,7 +47,7 @@ export function search(memories, query, limit = 8) {
 
 export const day = (iso) => (iso ? iso.slice(0, 10) : '');
 
-/** The core profile as Smith sees it with every question. */
+/** The core profile as Beatrix sees it with every question. */
 export function describeCore(memories) {
   const core = memories.filter((m) => m.kind === 'core');
   const notes = memories.filter((m) => m.kind === 'note').length;
@@ -56,7 +56,7 @@ export function describeCore(memories) {
   return `Core profile (always true unless the user says otherwise):\n${lines}\n\nLong-term memory holds ${notes} note${notes === 1 ? '' : 's'} and ${journal} journal entr${journal === 1 ? 'y' : 'ies'}; use recall to look things up.`;
 }
 
-/** The latest journal entries, so Smith has a sense of recent days. */
+/** The latest journal entries, so Beatrix has a sense of recent days. */
 export function describeRecent(memories, count = 2) {
   const recent = memories.filter((m) => m.kind === 'journal').slice(-count);
   if (!recent.length) return '';

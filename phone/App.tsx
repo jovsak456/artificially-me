@@ -39,7 +39,7 @@ import {
   applyActions,
   type Place,
   type Settings,
-  type SmithAction,
+  type BeatrixAction,
   type VoiceOption,
 } from './src/core';
 import {
@@ -59,7 +59,7 @@ import { Followups } from './src/Followups';
 import * as Notifications from 'expo-notifications';
 import { Linking } from 'react-native';
 import { flushOutbox, postSignal } from './src/signals';
-import { listVoices, say, stopSpeaking } from './src/speech';
+import { ensureBeatrixVoice, listVoices, say, stopSpeaking } from './src/speech';
 import { Talk } from './src/Talk';
 import {
   appendLog,
@@ -164,7 +164,13 @@ function Main() {
       }
       await flushOutbox(s);
       await scheduleBriefing(s).catch(() => {});
-      await syncNow(s, p, true);
+      // One-time switch to Beatrix's British voice (Serena Premium if downloaded).
+      const withVoice = await ensureBeatrixVoice(s);
+      if (withVoice) {
+        await saveSettings(withVoice);
+        setSettings(withVoice);
+      }
+      await syncNow(withVoice ?? s, p, true);
       await reload();
     })();
     const sub = AppState.addEventListener('change', async (st) => {
@@ -191,8 +197,8 @@ function Main() {
     }
   };
 
-  // Smith changed reminders by voice: apply to the latest saved places and re-arm geofences.
-  const applySmithActions = async (actions: SmithAction[]): Promise<string[]> => {
+  // Beatrix changed reminders by voice: apply to the latest saved places and re-arm geofences.
+  const applyBeatrixActions = async (actions: BeatrixAction[]): Promise<string[]> => {
     let here: { latitude: number; longitude: number } | null = null;
     if (actions.some((a) => a.type === 'add_place' && !a.query)) {
       try {
@@ -207,7 +213,7 @@ function Main() {
     }
     const calendarNotes = await applyCalendarActions(settings, actions);
     // Texts: look the person up in Contacts to get their number.
-    const resolved: SmithAction[] = [];
+    const resolved: BeatrixAction[] = [];
     for (const a of actions) {
       if (a.type === 'set_text' && a.when !== 'off') {
         const r = await resolveRecipient(a.recipient);
@@ -222,7 +228,7 @@ function Main() {
     const { places: next, notes } = applyActions(await loadPlaces(), placeActions, here);
     notes.push(...calendarNotes);
     await persistPlaces(next);
-    await appendLog(`Smith updated your places (${actions.length} change${actions.length === 1 ? '' : 's'})`);
+    await appendLog(`Beatrix updated your places (${actions.length} change${actions.length === 1 ? '' : 's'})`);
     await reload();
     return notes;
   };
@@ -329,7 +335,7 @@ function Main() {
   return (
     <ScrollView contentContainerStyle={styles.page} scrollEnabled={!holdingTalk} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       <View style={styles.rowBetween}>
-        <Text style={styles.h1}>Smith</Text>
+        <Text style={styles.h1}>Beatrix</Text>
         <Pressable onPress={() => setView({ kind: 'settings' })} hitSlop={10}>
           <Text style={styles.link}>Settings</Text>
         </Pressable>
@@ -363,7 +369,7 @@ function Main() {
         settings={settings}
         places={places}
         trackingOn={monitoring}
-        onActions={applySmithActions}
+        onActions={applyBeatrixActions}
         onAnswered={() => void syncNow(settings, places, true)}
         onHoldChange={setHoldingTalk}
       />
@@ -664,7 +670,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
     const range = key === 'voicePitch' ? PITCH_RANGE : RATE_RANGE;
     set({ [key]: clampVoice(s[key] + delta, range) });
   };
-  const usVoices = (voices ?? []).filter((v) => v.language === 'en-US');
+  const usVoices = (voices ?? []).filter((v) => v.language === 'en-GB');
   const shownVoices = showAllVoices ? voices ?? [] : usVoices.length ? usVoices : voices ?? [];
 
   const validate = () => {
@@ -690,7 +696,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets>
       <Text style={styles.h1}>Settings</Text>
 
-      <Text style={styles.h2}>Smith's voice</Text>
+      <Text style={styles.h2}>Beatrix's voice</Text>
       <Toggle
         label="Speak reminders out loud"
         value={s.speakReminders}
@@ -721,7 +727,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
         />
       </View>
       <Text style={styles.muted}>
-        The named voices come from your hub (Cloudflare). When the hub can't be reached, Smith uses the iPhone voice.
+        The named voices come from your hub (Cloudflare). When the hub can't be reached, Beatrix uses the iPhone voice.
       </Text>
 
       {s.cloudVoice === '' ? (
@@ -758,7 +764,7 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
           ))}
           {voices.length > usVoices.length && usVoices.length > 0 ? (
             <Pressable onPress={() => setShowAllVoices((x) => !x)} style={{ paddingTop: 10 }}>
-              <Text style={styles.link}>{showAllVoices ? 'Show US English only' : 'Show all English voices'}</Text>
+              <Text style={styles.link}>{showAllVoices ? 'Show British English only' : 'Show all English voices'}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -770,17 +776,17 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
       ) : null}
 
       <Pressable style={[styles.btn, styles.btnGhost, { marginTop: 12 }]} onPress={() => preview()}>
-        <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Smith</Text>
+        <Text style={[styles.btnText, styles.btnGhostText]}>▶︎ Hear Beatrix</Text>
       </Pressable>
 
       <Text style={[styles.h2, { marginTop: 24 }]}>Calendar</Text>
       <Toggle
-        label="Let Smith see my calendar and add events"
+        label="Let Beatrix see my calendar and add events"
         value={s.calendarEnabled}
         onChange={(v) => set({ calendarEnabled: v })}
       />
       <Text style={styles.muted}>
-        Smith reads the next 7 days from the calendars on this iPhone (iCloud, Google, Outlook…) with each question and in the
+        Beatrix reads the next 7 days from the calendars on this iPhone (iCloud, Google, Outlook…) with each question and in the
         morning briefing. Events are sent to your hub and Claude to answer, and aren't stored.
       </Text>
 
@@ -797,15 +803,15 @@ function SettingsScreen(props: { initial: Settings; onSave: (s: Settings) => voi
         />
       </Field>
       <Toggle
-        label="Read it aloud when I first open Smith that morning"
+        label="Read it aloud when I first open Beatrix that morning"
         value={s.briefingAutoPlay}
         onChange={(v) => set({ briefingAutoPlay: v })}
         disabled={!s.briefingEnabled}
       />
 
-      <Text style={[styles.h2, { marginTop: 24 }]}>Smith hub</Text>
+      <Text style={[styles.h2, { marginTop: 24 }]}>Beatrix hub</Text>
       <Text style={styles.muted}>
-        The hub is Smith's brain: it answers your questions and receives your leaving and arriving signals.
+        The hub is Beatrix's brain: it answers your questions and receives your leaving and arriving signals.
       </Text>
       <Field label="Hub address">
         <TextInput

@@ -23,7 +23,7 @@ export function Briefing({ settings, places, trackingOn }: { settings: Settings;
       if (!result.ok) await appendLog(`Morning briefing didn't load: ${result.text}`);
       await stopSpeaking();
       // Count today's briefing as played only once it has actually been spoken, so an
-      // interrupted or failed one plays again next time Smith opens.
+      // interrupted or failed one plays again next time Beatrix opens.
       await say(result.text, settings);
       busyRef.current = false;
       if (result.ok) {
@@ -48,7 +48,7 @@ export function Briefing({ settings, places, trackingOn }: { settings: Settings;
     };
   }, [settings, play]);
 
-  // Tapping the morning notification plays the briefing, including when the tap opened Smith
+  // Tapping the morning notification plays the briefing, including when the tap opened Beatrix
   // from closed (the hook also reports that launch tap; the ref stops repeats).
   const lastTap = Notifications.useLastNotificationResponse();
   const handledTap = useRef('');
@@ -65,7 +65,7 @@ export function Briefing({ settings, places, trackingOn }: { settings: Settings;
   return (
     <View style={styles.card}>
       <Text style={styles.h2}>Morning briefing</Text>
-      {text ? <Text style={styles.text}>{text}</Text> : <Text style={styles.muted}>Every morning at {settings.briefingTime}, Smith sums up your day ahead.</Text>}
+      {text ? <Text style={styles.text}>{text}</Text> : <Text style={styles.muted}>Every morning at {settings.briefingTime}, Beatrix sums up your day ahead.</Text>}
       <View style={styles.row}>
         <Pressable style={styles.btn} onPress={() => play()} disabled={busy}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>▶︎ {text ? 'Play again' : "Hear today's briefing"}</Text>}

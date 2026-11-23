@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pushToken } from './push';
-import { followupRemindAt, followupTitle, hubEndpoint, parseFollowups, placesForSmith, type Followup, type Place, type Settings } from './core';
+import { followupRemindAt, followupTitle, hubEndpoint, parseFollowups, placesForBeatrix, type Followup, type Place, type Settings } from './core';
 
 const KEY = 'lr.followups';
 const NOTIFIED_KEY = 'lr.followupsNotified';
@@ -34,13 +34,13 @@ export async function syncFollowups(settings: Settings, places: Place[]): Promis
     const res = await fetch(url, {
       method: 'POST',
       headers: authHeaders(settings),
-      body: JSON.stringify({ places: placesForSmith(places), ...(token ? { pushToken: token } : {}) }),
+      body: JSON.stringify({ places: placesForBeatrix(places), ...(token ? { pushToken: token } : {}) }),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as { followups?: unknown; contact?: string; push?: boolean };
     const data = { followups: parseFollowups(body.followups), contact: typeof body.contact === 'string' ? body.contact : '' };
     await AsyncStorage.setItem(KEY, JSON.stringify(data));
-    // When the hub can push, it sends timed reminders itself (even with Smith closed);
+    // When the hub can push, it sends timed reminders itself (even with Beatrix closed);
     // otherwise the phone schedules them locally.
     await scheduleTimed(body.push === true ? [] : data.followups);
     return data;
@@ -67,7 +67,7 @@ async function scheduleTimed(followups: Followup[]): Promise<void> {
       });
     }
   } catch {
-    // Notifications not allowed: the requests still show in the app and in Smith's answers.
+    // Notifications not allowed: the requests still show in the app and in Beatrix's answers.
   }
 }
 

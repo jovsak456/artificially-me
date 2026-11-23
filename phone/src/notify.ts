@@ -50,7 +50,7 @@ export async function scheduleBriefing(settings: Settings): Promise<void> {
     identifier: BRIEFING_ID,
     content: {
       title: 'Good morning',
-      body: 'Smith has your briefing ready. Tap to hear it.',
+      body: 'Beatrix has your briefing ready. Tap to hear it.',
       data: { briefing: true },
       sound: true,
     },

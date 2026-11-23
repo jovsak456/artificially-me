@@ -1,4 +1,4 @@
-// Smith: send your texts with one person to your Smith hub.
+// Beatrix: send your texts with one person to your Beatrix hub.
 //
 // Runs on your Mac with tools macOS already has (osascript, sqlite3, curl). It reads the
 // Messages database (~/Library/Messages/chat.db) for the 1-to-1 conversation with the

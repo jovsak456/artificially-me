@@ -47,13 +47,13 @@ export interface TextPrompt {
 }
 
 export interface Settings {
-  /** Smith hub address, e.g. https://smith-hub.example.workers.dev. Empty = no hub. */
+  /** Beatrix hub address, e.g. https://smith-hub.example.workers.dev. Empty = no hub. */
   hubUrl: string;
   /** Sent as `Authorization: Bearer <token>` so the hub can reject strangers. */
   authToken: string;
   /** Free-form name so the hub knows who the signal is from. */
   deviceName: string;
-  /** Smith reads arrival reminders aloud. */
+  /** Beatrix reads arrival reminders aloud. */
   speakReminders: boolean;
   /** Cloud voice played via the hub (see CLOUD_VOICES); '' = the iPhone's own voice. */
   cloudVoice: string;
@@ -69,7 +69,7 @@ export interface Settings {
   briefingTime: string;
   /** Read the briefing aloud the first time the app is opened after briefingTime. */
   briefingAutoPlay: boolean;
-  /** Share the iPhone calendar (next 7 days) with Smith, and let it add events. */
+  /** Share the iPhone calendar (next 7 days) with Beatrix, and let it add events. */
   calendarEnabled: boolean;
 }
 
@@ -96,7 +96,7 @@ export interface SignalPayload {
 export interface Reminder {
   title: string;
   body: string;
-  /** What Smith says out loud. */
+  /** What Beatrix says out loud. */
   spoken: string;
 }
 
@@ -125,11 +125,11 @@ export const DEFAULT_SETTINGS: Settings = {
   authToken: '',
   deviceName: 'My phone',
   speakReminders: true,
-  cloudVoice: 'neptune',
+  cloudVoice: '',
   voiceId: '',
   // Slightly lower and slower than default: calm and unhurried.
-  voicePitch: 0.95,
-  voiceRate: 0.9,
+  voicePitch: 1.0,
+  voiceRate: 0.95,
   briefingEnabled: true,
   briefingTime: '07:30',
   briefingAutoPlay: true,
@@ -347,7 +347,7 @@ export function planEvent(
     text,
     placePatch,
     state: next,
-    // Activity only shows what Smith actually did for you; quiet arrivals and repeats aren't logged.
+    // Activity only shows what Beatrix actually did for you; quiet arrivals and repeats aren't logged.
     log: notes.length ? `${verb} ${place.name}: ${notes.join(', ')}` : '',
   };
 }
@@ -379,7 +379,7 @@ export function pruneOutbox(outbox: SignalPayload[], now: number): SignalPayload
 }
 
 // ---------------------------------------------------------------------------
-// Smith's voice
+// Beatrix's voice
 
 export function greeting(d: Date): string {
   const h = d.getHours();
@@ -411,6 +411,25 @@ export function clampVoice(value: number, range: { min: number; max: number }): 
   return Math.round(Math.min(range.max, Math.max(range.min, value)) * 100) / 100;
 }
 
+/** Beatrix speaks British English: British voices first, then American. */
+const langScore = (lang: string) => (lang === 'en-GB' ? 2 : lang === 'en-US' ? 1 : 0);
+
+/** Apple's British female voices, smoothest first. */
+const BRITISH_FEMALE = ['Serena', 'Kate', 'Stephanie', 'Martha'];
+
+/**
+ * Beatrix's iPhone voice: Serena (Premium) if downloaded, else the best British female voice,
+ * else the best British voice. Returns '' to use the phone's default.
+ */
+export function pickBeatrixVoice(voices: VoiceOption[]): string {
+  const gb = voices.filter((v) => v.language === 'en-GB');
+  const tierScore: Record<VoiceTier, number> = { Premium: 0, Enhanced: 1, Standard: 2 };
+  const female = gb
+    .filter((v) => BRITISH_FEMALE.includes(v.name.replace(/\s*\(.*\)$/, '')))
+    .sort((a, b) => tierScore[a.tier] - tierScore[b.tier] || BRITISH_FEMALE.indexOf(a.name) - BRITISH_FEMALE.indexOf(b.name));
+  return female[0]?.identifier ?? gb[0]?.identifier ?? '';
+}
+
 export type VoiceTier = 'Premium' | 'Enhanced' | 'Standard';
 
 export interface VoiceOption {
@@ -428,7 +447,7 @@ export function voiceTier(v: { identifier: string; quality?: string }): VoiceTie
   return 'Standard';
 }
 
-/** Novelty and legacy voices (Bells, Zarvox, Eloquence…) are not fit for Smith. */
+/** Novelty and legacy voices (Bells, Zarvox, Eloquence…) are not fit for Beatrix. */
 function isNovelty(identifier: string): boolean {
   const id = identifier.toLowerCase();
   return id.includes('speech.synthesis.voice') || id.includes('eloquence');
@@ -445,7 +464,7 @@ export function rankVoices(
     .filter((v) => v.language.toLowerCase().startsWith('en') && !isNovelty(v.identifier))
     .map((v) => ({ identifier: v.identifier, name: v.name, language: v.language, tier: voiceTier(v) }))
     .sort((a, b) => {
-      const us = Number(b.language === 'en-US') - Number(a.language === 'en-US');
+      const us = langScore(b.language) - langScore(a.language);
       if (us) return us;
       const t = tierScore[a.tier] - tierScore[b.tier];
       if (t) return t;
@@ -454,10 +473,10 @@ export function rankVoices(
 }
 
 export const VOICE_PREVIEW =
-  "Good evening. I'm Smith. You've arrived at Home. A reminder: the package is by the front door.";
+  "Good evening. I'm Beatrix. You've arrived at Home. A reminder: the package is by the front door.";
 
 // ---------------------------------------------------------------------------
-// Talking with Smith
+// Talking with Beatrix
 
 export interface ChatTurn {
   role: 'user' | 'assistant';
@@ -466,7 +485,7 @@ export interface ChatTurn {
   at: number;
 }
 
-/** After this long without talking, Smith starts a fresh conversation. */
+/** After this long without talking, Beatrix starts a fresh conversation. */
 export const CONVERSATION_IDLE_MS = 10 * 60 * 1000;
 export const CONVERSATION_MAX_TURNS = 20;
 
@@ -478,22 +497,22 @@ export function activeHistory(turns: ChatTurn[], now: number): ChatTurn[] {
 }
 
 // ---------------------------------------------------------------------------
-// Reminder changes Smith asks for (applied on the phone, which owns the places)
+// Reminder changes Beatrix asks for (applied on the phone, which owns the places)
 
-export type SmithAction =
+export type BeatrixAction =
   | { type: 'set_task'; placeId: string; task: string; remindOnce: boolean }
   | { type: 'clear_task'; placeId: string }
   /** `query` (an address or place name) is looked up on the phone; without it the place is saved where the user is. */
   | { type: 'add_place'; name: string; task: string; remindOnce: boolean; query?: string; latitude?: number; longitude?: number }
   | { type: 'set_active'; placeId: string; active: boolean }
   | { type: 'add_event'; title: string; start: string; durationMinutes: number; allDay: boolean; location: string }
-  /** `recipient` is what Smith heard (a name or number); the phone resolves it to `number`/`name` from Contacts. */
+  /** `recipient` is what Beatrix heard (a name or number); the phone resolves it to `number`/`name` from Contacts. */
   | { type: 'set_text'; placeId: string; when: 'arrive' | 'leave' | 'off'; recipient: string; message: string; number?: string; name?: string };
 
 /** Keep only well-formed actions from the hub's reply. */
-export function parseActions(raw: unknown): SmithAction[] {
+export function parseActions(raw: unknown): BeatrixAction[] {
   if (!Array.isArray(raw)) return [];
-  const out: SmithAction[] = [];
+  const out: BeatrixAction[] = [];
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   for (const a of raw.slice(0, 10)) {
     if (!a || typeof a !== 'object') continue;
@@ -530,12 +549,12 @@ export function parseActions(raw: unknown): SmithAction[] {
 }
 
 /**
- * Apply Smith's actions to the places. `here` is the current position, needed
+ * Apply Beatrix's actions to the places. `here` is the current position, needed
  * only for add_place. Returns the new list and notes about anything skipped.
  */
 export function applyActions(
   places: Place[],
-  actions: SmithAction[],
+  actions: BeatrixAction[],
   here: { latitude: number; longitude: number } | null,
 ): { places: Place[]; notes: string[] } {
   let next = places.map((p) => ({ ...p }));
@@ -599,7 +618,7 @@ export function applyActions(
 }
 
 /** What the hub needs to know about the places to talk about them. */
-export function placesForSmith(places: Place[]) {
+export function placesForBeatrix(places: Place[]) {
   return places.map((p) => ({
     id: p.id,
     name: p.name,
@@ -643,7 +662,7 @@ export function localDate(d: Date): string {
 }
 
 /**
- * Should Smith read the briefing aloud now? Once per day, from the briefing time until noon.
+ * Should Beatrix read the briefing aloud now? Once per day, from the briefing time until noon.
  */
 export function shouldAutoPlayBriefing(now: Date, settings: Settings, lastPlayed: string): boolean {
   if (!settings.briefingEnabled || !settings.briefingAutoPlay) return false;
@@ -679,7 +698,7 @@ export function speakUrl(settings: Pick<Settings, 'hubUrl' | 'cloudVoice'>, text
 // Calendar
 
 /**
- * Start and end of an event Smith wants to add. `start` is local time: "YYYY-MM-DDTHH:MM",
+ * Start and end of an event Beatrix wants to add. `start` is local time: "YYYY-MM-DDTHH:MM",
  * or "YYYY-MM-DD" for all-day events. Returns null if it doesn't parse.
  */
 export function eventTimes(a: { start: string; durationMinutes: number; allDay: boolean }): { startDate: Date; endDate: Date } | null {
@@ -697,7 +716,7 @@ export function eventTimes(a: { start: string; durationMinutes: number; allDay: 
   return { startDate, endDate: new Date(startDate.getTime() + minutes * 60_000) };
 }
 
-export interface CalendarEventForSmith {
+export interface CalendarEventForBeatrix {
   title: string;
   start: string;
   end: string;
@@ -706,7 +725,7 @@ export interface CalendarEventForSmith {
 }
 
 /** Shape an iPhone event for the hub. All-day events use bare local dates, so time zones can't shift them. */
-export function eventForSmith(e: { title?: string; startDate: string | Date; endDate: string | Date; allDay?: boolean; location?: string | null }): CalendarEventForSmith {
+export function eventForBeatrix(e: { title?: string; startDate: string | Date; endDate: string | Date; allDay?: boolean; location?: string | null }): CalendarEventForBeatrix {
   const start = new Date(e.startDate);
   const end = new Date(e.endDate);
   return {
@@ -796,7 +815,7 @@ export function followupRemindAt(f: Pick<Followup, 'due' | 'remindBefore'>): Dat
 }
 
 /** A calendar event for a plan, so it sits with everything else. */
-export function followupEvent(f: Followup): Extract<SmithAction, { type: 'add_event' }> | null {
+export function followupEvent(f: Followup): Extract<BeatrixAction, { type: 'add_event' }> | null {
   if (!f.due) return null;
   return { type: 'add_event', title: f.text, start: f.due, durationMinutes: 60, allDay: false, location: f.where };
 }

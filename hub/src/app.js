@@ -1,4 +1,4 @@
-// The Smith hub as a plain web-standard handler: (Request) => Response.
+// The Beatrix hub as a plain web-standard handler: (Request) => Response.
 // The same code runs under Node (server.js) and on Cloudflare Workers (src/worker.js).
 import { DASHBOARD } from './dashboard.js';
 import { describeError, parseAsk, parsePlaces, runAsk } from './smith.js';
@@ -184,7 +184,7 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           return json(200, { ok: true });
         }
         case 'GET /speak': {
-          // Smith's words as audio in the chosen voice. GET so the phone's audio player can stream it.
+          // Beatrix's words as audio in the chosen voice. GET so the phone's audio player can stream it.
           if (!authorized(request)) return json(401, { error: 'unauthorized' });
           if (!tts) return json(503, { error: 'no_voice' });
           // The free daily voice allowance, once used up, stays used up until midnight UTC.

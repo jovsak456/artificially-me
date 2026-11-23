@@ -1,16 +1,16 @@
-# Smith follows up on texts
+# Beatrix follows up on texts
 
-Smith can keep track of what one person (e.g. your wife) asks you in texts, and follow up with you at the right time or place.
+Beatrix can keep track of what one person (e.g. your wife) asks you in texts, and follow up with you at the right time or place.
 
 ## How it works
 
-1. Her messages (and, from the Mac, your replies) reach your Smith hub.
-2. For each new batch, Smith (Claude Sonnet 5.5) keeps a list of everything you shouldn't miss, with exact times and places:
+1. Her messages (and, from the Mac, your replies) reach your Beatrix hub.
+2. For each new batch, Beatrix (Claude Sonnet 5.5) keeps a list of everything you shouldn't miss, with exact times and places:
    - **To do**: "Pick up milk" (at the Shop), "Call the plumber" (tomorrow 9:00);
    - **Plans**: "Dinner at Mom's", Saturday 6:30 PM, Mom's house; you're reminded ahead of time (30 minutes, or more when travel is involved);
    - **Notes**: "School is closed Monday".
    When she changes a time or place, the same item is updated and you get a "Changed" alert. Items close when your replies or hers show they're handled.
-3. Your iPhone shows them on Smith's home screen ("From Sam", soonest first, with 🕒 time and 📍 place). New items and changes are pushed at once; plans are pushed ahead of time and tasks at their time; tasks tied to a place remind you when you arrive. Plans have **+ Add to calendar**. Smith mentions them in conversation and reads today's plans in the morning briefing. Tick one off on the home screen, or tell Smith "I got the milk".
+3. Your iPhone shows them on Beatrix's home screen ("From Sam", soonest first, with 🕒 time and 📍 place). New items and changes are pushed at once; plans are pushed ahead of time and tasks at their time; tasks tied to a place remind you when you arrive. Plans have **+ Add to calendar**. Beatrix mentions them in conversation and reads today's plans in the morning briefing. Tick one off on the home screen, or tell Beatrix "I got the milk".
 
 Messages and requests are kept on your hub only (last 1,000 messages). Cost: one small Claude request per batch of new messages.
 
@@ -31,7 +31,7 @@ In the **Shortcuts** app:
      - Text `text` = tap the field, choose the **Shortcut Input** variable, then tap it and choose **Content**.
 4. **Done**.
 
-Test: ask her to text you something like "can you pick up bread?". Within a minute it appears on Smith's home screen (open Smith, or pull up the hub page).
+Test: ask her to text you something like "can you pick up bread?". Within a minute it appears on Beatrix's home screen (open Beatrix, or pull up the hub page).
 
 ## B. Mac (your replies and history too)
 

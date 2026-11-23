@@ -1,9 +1,9 @@
 import { upcomingEvents } from './calendar';
-import { activeHistory, hubEndpoint, parseActions, placesForSmith, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
+import { activeHistory, hubEndpoint, parseActions, placesForBeatrix, type ChatTurn, type Place, type Settings, type BeatrixAction } from './core';
 
 const TIMEOUT_MS = 45_000;
 
-/** "Saturday, November 21, 7:42 PM" so Smith knows the user's day and time. */
+/** "Saturday, November 21, 7:42 PM" so Beatrix knows the user's day and time. */
 function localTime(d: Date): string {
   try {
     return d.toLocaleString('en-US', {
@@ -20,13 +20,13 @@ function localTime(d: Date): string {
 }
 
 /**
- * Ask Smith something via the hub. Always resolves with something Smith can
+ * Ask Beatrix something via the hub. Always resolves with something Beatrix can
  * say, so the caller never has to handle errors separately.
  */
 export interface AskContext {
   places: Place[];
   trackingOn: boolean;
-  /** Answer, but keep this exchange out of Smith's journal. */
+  /** Answer, but keep this exchange out of Beatrix's journal. */
   private?: boolean;
 }
 
@@ -38,12 +38,12 @@ function timeZone(): string {
   }
 }
 
-export async function askSmith(
+export async function askBeatrix(
   text: string,
   turns: ChatTurn[],
   settings: Settings,
   context: AskContext,
-): Promise<{ reply: string; ok: boolean; actions: SmithAction[] }> {
+): Promise<{ reply: string; ok: boolean; actions: BeatrixAction[] }> {
   const url = hubEndpoint(settings, '/ask');
   if (!url) return { ok: false, actions: [], reply: "I'm not connected to my hub yet. Add the hub address in Settings." };
 
@@ -60,7 +60,7 @@ export async function askSmith(
         text,
         history: activeHistory(turns, Date.now()).map(({ role, text }) => ({ role, text })),
         localTime: localTime(new Date()),
-        places: placesForSmith(context.places),
+        places: placesForBeatrix(context.places),
         trackingOn: context.trackingOn,
         private: context.private === true,
         calendar: await upcomingEvents(settings),

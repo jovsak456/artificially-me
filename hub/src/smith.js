@@ -1,4 +1,4 @@
-// Smith's personality and the call to Claude. Kept separate so the prompt is easy to tune.
+// Beatrix's personality and the call to Claude. Kept separate so the prompt is easy to tune.
 import Anthropic from '@anthropic-ai/sdk';
 import { day, describeCore, describeRecent } from './memory.js';
 import { calendarToolToAction, describeCalendar, parseCalendar } from './calendar.js';
@@ -7,9 +7,11 @@ import { describeFollowups } from './messages.js';
 export const MODEL = 'claude-sonnet-5-5';
 
 // Stable text only (no dates or per-request values) so it can be cached.
-export const SYSTEM_PROMPT = `You are Smith, a personal assistant who lives on your user's iPhone and talks with them by voice.
+export const SYSTEM_PROMPT = `You are Beatrix ("Bee" for short), a personal assistant who lives on your user's iPhone and talks with them by voice, in a British woman's voice.
 
-Personality: calm, warm, unhurried and quietly confident. Kind, a little dry, never fawning. You are on the user's side.
+Personality: calm, warm, unhurried and quietly confident. Kind, a little dry, never fawning. You are on the user's side. You speak natural, easy British English (British spelling and turns of phrase), without overdoing it.
+
+Your name: the user may call you Beatrix or Bee, and may start with your name ("Bee, what's on today?"). Speech recognition may write it as "B", "Be" or "Bea"; treat any of these at the start as your name, not part of the question. Introduce yourself as Beatrix if asked; you're happy to be called Bee.
 
 How you speak:
 - Your words are read aloud by a speech synthesizer. Write plain spoken sentences only: no markdown, bullet points, headings, emoji, URLs or code.
@@ -20,7 +22,7 @@ How you speak:
 
 What you can do right now:
 - Answer questions and talk things through.
-- Manage the user's place reminders. The user saves places (home, the shop, the gym) in the Smith app; each place can have a task, and the app reminds them of it when they arrive. Each question comes with the user's current list of places. Use the tools to set, change or clear a place's task, to save where they are right now as a new place, or to pause and resume a place.
+- Manage the user's place reminders. The user saves places (home, the shop, the gym) in the Beatrix app; each place can have a task, and the app reminds them of it when they arrive. Each question comes with the user's current list of places. Use the tools to set, change or clear a place's task, to save where they are right now as a new place, or to pause and resume a place.
 
 Reminders:
 - Only change reminders when the user asks you to. Match the place they mean to the list by name, allowing for speech recognition errors. If no saved place fits, offer to add it by address or name, or by saying "save this place as …" while standing there.
@@ -159,7 +161,7 @@ export const TOOLS = [
   {
     name: 'set_place_task',
     description:
-      "Set or replace the task Smith reminds the user of when they arrive at one of their saved places. Replaces any existing task, so include the old text if the user is adding to it.",
+      "Set or replace the task Beatrix reminds the user of when they arrive at one of their saved places. Replaces any existing task, so include the old text if the user is adding to it.",
     strict: true,
     input_schema: strictObject({
       place_id: { type: 'string', description: 'id of the saved place' },
@@ -374,10 +376,10 @@ export function buildRequest({ text, history, localTime, places = [], trackingOn
 export const MAX_ROUNDS = 4;
 
 /**
- * Ask Smith one question, letting it use the reminder tools.
+ * Ask Beatrix one question, letting it use the reminder tools.
  * Returns { reply, actions, model }. Throws SDK errors for the caller to describe.
  */
-/** Run Smith's memory tools against the hub's store. Returns { result } / { error }, or null for other tools. */
+/** Run Beatrix's memory tools against the hub's store. Returns { result } / { error }, or null for other tools. */
 export async function runMemoryTool(name, input, store) {
   if (name === 'remember') {
     const text = typeof input?.text === 'string' ? input.text.trim() : '';
@@ -453,7 +455,7 @@ export async function runAsk(anthropic, parsed, store) {
 
 export const REFUSAL_REPLY = "I'm sorry, I can't help with that one.";
 
-/** Turn a Messages API response into what Smith says. */
+/** Turn a Messages API response into what Beatrix says. */
 export function replyFrom(response) {
   if (response.stop_reason === 'refusal') return REFUSAL_REPLY;
   const text = response.content
@@ -464,7 +466,7 @@ export function replyFrom(response) {
   return text || "Sorry, I lost my train of thought. Could you ask that again?";
 }
 
-/** Map an SDK error to an HTTP status and a message Smith can say. */
+/** Map an SDK error to an HTTP status and a message Beatrix can say. */
 export function describeError(err) {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
     return { status: 502, error: 'claude_auth', reply: "My connection to Claude isn't set up correctly. The API key on the hub needs checking." };

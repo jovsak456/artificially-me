@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Smith",
+    "name": "Beatrix",
     "slug": "location-reminders",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -34,8 +34,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Smith uses your location in the background to remind you of tasks when you arrive somewhere and to let your hub know when you leave.",
-          "locationWhenInUsePermission": "Smith uses your location to save places.",
+          "locationAlwaysAndWhenInUsePermission": "Beatrix uses your location in the background to remind you of tasks when you arrive somewhere and to let your hub know when you leave.",
+          "locationWhenInUsePermission": "Beatrix uses your location to save places.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true,
@@ -51,28 +51,28 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Smith listens while you hold the Talk button so you can ask it questions.",
-          "speechRecognitionPermission": "Smith turns what you say into text so it can answer you."
+          "microphonePermission": "Beatrix listens while you hold the Talk button so you can ask her questions.",
+          "speechRecognitionPermission": "Beatrix turns what you say into text so she can answer you."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Smith listens while you hold the Talk button so you can ask it questions.",
+          "microphonePermission": "Beatrix listens while you hold the Talk button so you can ask her questions.",
           "enableBackgroundPlayback": true
         }
       ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "Smith reads your upcoming events to answer questions about your schedule and adds events when you ask.",
+          "calendarPermission": "Beatrix reads your upcoming events to answer questions about your schedule and adds events when you ask.",
           "remindersPermission": false
         }
       ],
       [
         "expo-contacts",
         {
-          "contactsPermission": "Smith looks up the phone number of the person you ask it to text."
+          "contactsPermission": "Beatrix looks up the phone number of the person you ask it to text."
         }
       ]
     ],

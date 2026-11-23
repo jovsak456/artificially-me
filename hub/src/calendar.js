@@ -34,7 +34,7 @@ function fmt(iso, timeZone, opts) {
 
 /** One line per event in the user's local time, e.g. "- Sat Nov 22, 3:00 PM–4:00 PM: Dentist (Main St)". */
 export function describeCalendar(calendar, timeZone, heading = 'Calendar, next 7 days') {
-  if (calendar === undefined) return 'Calendar: not shared (the user can allow calendar access in the Smith app).';
+  if (calendar === undefined) return 'Calendar: not shared (the user can allow calendar access in the Beatrix app).';
   if (!calendar.length) return `${heading}: nothing scheduled.`;
   const lines = calendar.map((e) => {
     // A bare date ("2026-11-26", how the phone sends all-day events) is a calendar day, not a UTC instant.

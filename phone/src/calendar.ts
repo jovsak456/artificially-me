@@ -1,5 +1,5 @@
 import { EntityTypes, getCalendarPermissions, getCalendars, getDefaultCalendarSync, listEvents, requestCalendarPermissions } from 'expo-calendar';
-import { eventForSmith, eventTimes, type CalendarEventForSmith, type Settings, type SmithAction } from './core';
+import { eventForBeatrix, eventTimes, type CalendarEventForBeatrix, type Settings, type BeatrixAction } from './core';
 
 const DAYS_AHEAD = 7;
 const MAX_EVENTS = 60;
@@ -20,7 +20,7 @@ export async function ensureCalendarAccess(): Promise<boolean> {
  * Events from all the iPhone's calendars, from the start of today for a week.
  * undefined when calendar sharing is off or access wasn't granted.
  */
-export async function upcomingEvents(settings: Settings): Promise<CalendarEventForSmith[] | undefined> {
+export async function upcomingEvents(settings: Settings): Promise<CalendarEventForBeatrix[] | undefined> {
   if (!settings.calendarEnabled) return undefined;
   if (!(await ensureCalendarAccess())) return undefined;
   try {
@@ -31,7 +31,7 @@ export async function upcomingEvents(settings: Settings): Promise<CalendarEventF
     if (!calendars.length) return [];
     const events = await listEvents(calendars, from, to);
     return events
-      .map((e) => eventForSmith(e))
+      .map((e) => eventForBeatrix(e))
       .sort((a, b) => a.start.localeCompare(b.start))
       .slice(0, MAX_EVENTS);
   } catch {
@@ -39,12 +39,12 @@ export async function upcomingEvents(settings: Settings): Promise<CalendarEventF
   }
 }
 
-/** Add Smith's calendar events. Returns notes about anything that couldn't be added. */
-export async function applyCalendarActions(settings: Settings, actions: SmithAction[]): Promise<string[]> {
-  const adds = actions.filter((a): a is Extract<SmithAction, { type: 'add_event' }> => a.type === 'add_event');
+/** Add Beatrix's calendar events. Returns notes about anything that couldn't be added. */
+export async function applyCalendarActions(settings: Settings, actions: BeatrixAction[]): Promise<string[]> {
+  const adds = actions.filter((a): a is Extract<BeatrixAction, { type: 'add_event' }> => a.type === 'add_event');
   if (!adds.length) return [];
   if (!settings.calendarEnabled || !(await ensureCalendarAccess())) {
-    return ["I couldn't add that to your calendar, because Smith doesn't have calendar access. You can allow it in Settings."];
+    return ["I couldn't add that to your calendar, because Beatrix doesn't have calendar access. You can allow it in Settings."];
   }
   const notes: string[] = [];
   let calendar;

@@ -1,8 +1,8 @@
-# Smith for iPhone
+# Beatrix for iPhone
 
-The phone side of Smith. Today it handles **location**: it watches places you save and
+The phone side of Beatrix. Today it handles **location**: it watches places you save and
 - reminds you of a place's task when you **arrive**, and
-- sends a **signal** to the Smith hub (or any webhook) when you **leave** or arrive.
+- sends a **signal** to the Beatrix hub (or any webhook) when you **leave** or arrive.
 
 ## How it works
 
@@ -12,7 +12,7 @@ The phone side of Smith. Today it handles **location**: it watches places you sa
                    ▼
         background task (src/geofence.ts)
            ├─ arrived + task  ──► local notification "You're at Shop — Buy milk"
-           └─ leaving/arrived ──► HTTP POST (JSON) ──► Smith hub / any webhook
+           └─ leaving/arrived ──► HTTP POST (JSON) ──► Beatrix hub / any webhook
                                    (queued and retried if you have no signal)
 ```
 
@@ -36,7 +36,7 @@ The phone side of Smith. Today it handles **location**: it watches places you sa
 }
 ```
 
-`event` is `"leaving"` or `"arrived"`. Because it is a plain JSON webhook you can also point the app straight at Home Assistant, IFTTT, Zapier, n8n, Node-RED, etc. instead of the Smith hub.
+`event` is `"leaving"` or `"arrived"`. Because it is a plain JSON webhook you can also point the app straight at Home Assistant, IFTTT, Zapier, n8n, Node-RED, etc. instead of the Beatrix hub.
 
 ## Run it on a phone
 

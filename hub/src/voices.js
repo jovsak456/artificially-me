@@ -1,4 +1,4 @@
-// Smith's cloud voices: Deepgram Aura 2 on Cloudflare Workers AI.
+// Beatrix's cloud voices: Deepgram Aura 2 on Cloudflare Workers AI.
 export const TTS_MODEL = '@cf/deepgram/aura-2-en';
 export const DEFAULT_VOICE = 'neptune';
 // Every speaker the model accepts (from the model's own validation).

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { activeHistory, type ChatTurn, type Place, type Settings, type SmithAction } from './core';
-import { askSmith } from './ask';
+import { activeHistory, type ChatTurn, type Place, type Settings, type BeatrixAction } from './core';
+import { askBeatrix } from './ask';
 import { say, stopSpeaking } from './speech';
 import { loadChat, saveChat } from './storage';
 
 type Phase = 'idle' | 'listening' | 'thinking';
 
-/** Push-to-talk conversation with Smith. */
+/** Push-to-talk conversation with Beatrix. */
 export function Talk({
   settings,
   places,
@@ -20,8 +20,8 @@ export function Talk({
   settings: Settings;
   places: Place[];
   trackingOn: boolean;
-  /** Apply Smith's reminder changes; resolves with notes about anything that couldn't be done. */
-  onActions: (actions: SmithAction[]) => Promise<string[]>;
+  /** Apply Beatrix's reminder changes; resolves with notes about anything that couldn't be done. */
+  onActions: (actions: BeatrixAction[]) => Promise<string[]>;
   onHoldChange?: (holding: boolean) => void;
   onAnswered?: () => void;
 }) {
@@ -53,7 +53,7 @@ export function Talk({
       turnsRef.current = withUser;
       setTurns(withUser);
 
-      const answer = await askSmith(question, before, settings, { places, trackingOn, private: privateMode });
+      const answer = await askBeatrix(question, before, settings, { places, trackingOn, private: privateMode });
       let reply = answer.reply;
       if (answer.actions.length) {
         const notes = await onActions(answer.actions).catch(() => ["Something went wrong saving that change."]);
@@ -87,7 +87,7 @@ export function Talk({
     if (e.error === 'no-speech' || e.error === 'aborted') return;
     listeningRef.current = false;
     setPhase('idle');
-    Alert.alert("Smith couldn't hear you", e.message || e.error);
+    Alert.alert("Beatrix couldn't hear you", e.message || e.error);
   });
 
   const startListening = async () => {
@@ -98,7 +98,7 @@ export function Talk({
       holdingRef.current = false;
       Alert.alert(
         'Microphone needed',
-        'Allow microphone and speech recognition for Smith in iPhone Settings → Smith.',
+        'Allow microphone and speech recognition for Beatrix in iPhone Settings → Beatrix.',
       );
       return;
     }
@@ -114,6 +114,8 @@ export function Talk({
       interimResults: true,
       addsPunctuation: true,
       continuous: true,
+      // Her names, so "Bee, …" isn't heard as "be" or "B".
+      contextualStrings: ['Beatrix', 'Bee'],
     });
   };
 
@@ -129,14 +131,14 @@ export function Talk({
 
   return (
     <View style={styles.card}>
-      <Text style={styles.h2}>Talk to Smith</Text>
+      <Text style={styles.h2}>Talk to Beatrix</Text>
 
       {recent.length === 0 ? (
-        <Text style={styles.muted}>Hold the button and ask anything. Smith answers out loud.</Text>
+        <Text style={styles.muted}>Hold the button and ask anything. Beatrix answers out loud.</Text>
       ) : (
         recent.map((t, i) => (
           <Text key={`${t.at}-${i}`} style={t.role === 'user' ? styles.you : styles.smith}>
-            <Text style={styles.who}>{t.role === 'user' ? 'You  ' : 'Smith  '}</Text>
+            <Text style={styles.who}>{t.role === 'user' ? 'You  ' : 'Beatrix  '}</Text>
             {t.text}
           </Text>
         ))
@@ -146,7 +148,7 @@ export function Talk({
       {phase === 'thinking' ? (
         <View style={styles.thinking}>
           <ActivityIndicator />
-          <Text style={styles.muted}>  Smith is thinking…</Text>
+          <Text style={styles.muted}>  Beatrix is thinking…</Text>
         </View>
       ) : null}
 
@@ -169,7 +171,7 @@ export function Talk({
         }}
         style={[styles.talk, phase === 'listening' ? styles.talkOn : null, phase === 'thinking' ? { opacity: 0.5 } : null]}
         accessibilityRole="button"
-        accessibilityLabel="Hold to talk to Smith"
+        accessibilityLabel="Hold to talk to Beatrix"
       >
         <Text style={styles.talkText}>{phase === 'listening' ? 'Release to send' : 'Hold to talk'}</Text>
       </View>
@@ -191,7 +193,7 @@ export function Talk({
       </View>
       <View style={styles.privateRow}>
         <Text style={styles.muted}>
-          {privateMode ? "Private: this conversation won't go in Smith's journal" : 'Private conversation'}
+          {privateMode ? "Private: this conversation won't go in Beatrix's journal" : 'Private conversation'}
         </Text>
         <Switch value={privateMode} onValueChange={setPrivateMode} />
       </View>

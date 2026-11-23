@@ -1,5 +1,5 @@
 // Texts with one person (e.g. the user's wife), sent by the Mac script and/or an iPhone
-// Shortcuts automation. Smith keeps a list of open requests ("follow-ups") from them,
+// Shortcuts automation. Beatrix keeps a list of open requests ("follow-ups") from them,
 // each with an optional time or place, and closes them when the user's replies show
 // they're handled.
 import { MODEL } from './smith.js';
@@ -55,7 +55,7 @@ export function mergeMessages(conversation, incoming) {
   return { conversation: out.slice(-MAX_MESSAGES), added };
 }
 
-export const FOLLOWUP_PROMPT = `You help a personal assistant called Smith make sure the user never misses an important detail from their texts with one particular person, especially anything about a time or a place.
+export const FOLLOWUP_PROMPT = `You help a personal assistant called Beatrix make sure the user never misses an important detail from their texts with one particular person, especially anything about a time or a place.
 You get the recent conversation (the other person is "them", the user is "me"), the current list of items, and the user's saved places.
 Keep the list accurate by returning updates:
 - "add" a new item for each of these, if it isn't already on the list:
@@ -109,7 +109,7 @@ function when(iso, timeZone) {
 const KINDS = new Set(['task', 'plan', 'info']);
 const kindOf = (f) => (KINDS.has(f.kind) ? f.kind : 'task');
 
-/** One line per item, as both the analysis and Smith see it. */
+/** One line per item, as both the analysis and Beatrix see it. */
 function itemLine(f, places = []) {
   const placeName = f.placeId ? places.find((p) => p.id === f.placeId)?.name : '';
   const bits = [`[${f.id}] (${kindOf(f)}) ${f.text}`];
@@ -202,7 +202,7 @@ export function applyFollowupUpdates(followups, updates, { places, contact, now 
   return { followups: [...open, ...closed].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || num(a) - num(b)), changed };
 }
 
-/** Open items as Smith sees them with each question. */
+/** Open items as Beatrix sees them with each question. */
 export function describeFollowups(followups, places) {
   const open = followups.filter((f) => f.status === 'open');
   if (!open.length) return '';
@@ -211,7 +211,7 @@ export function describeFollowups(followups, places) {
 }
 
 /**
- * Store new messages and, if any arrived, let Smith update the follow-ups.
+ * Store new messages and, if any arrived, let Beatrix update the follow-ups.
  * Returns { added, changed, followups }.
  */
 export async function ingestMessages(anthropic, store, { contact, messages }, now = new Date()) {

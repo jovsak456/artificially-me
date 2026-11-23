@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { upcomingEvents } from './calendar';
-import { hubEndpoint, localDate, placesForSmith, type Place, type Settings } from './core';
+import { hubEndpoint, localDate, placesForBeatrix, type Place, type Settings } from './core';
 
 const TIMEOUT_MS = 45_000;
 
@@ -30,7 +30,7 @@ async function roughLocation(): Promise<{ latitude?: number; longitude?: number 
   }
 }
 
-/** Get today's briefing from the hub. Always resolves with something Smith can say. */
+/** Get today's briefing from the hub. Always resolves with something Beatrix can say. */
 export async function fetchBriefing(
   settings: Settings,
   places: Place[],
@@ -54,7 +54,7 @@ export async function fetchBriefing(
         localTime: now.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
         ...(await roughLocation()),
         units: units(),
-        places: placesForSmith(places),
+        places: placesForBeatrix(places),
         trackingOn,
         refresh,
         calendar: await upcomingEvents(settings),

@@ -1,9 +1,9 @@
-// Small web page served at "/": Smith's memory (browse, search, delete, export) and location
+// Small web page served at "/": Beatrix's memory (browse, search, delete, export) and location
 // signals. Everything here is private, so it asks for the hub token once and keeps it in this
 // browser only.
 export const DASHBOARD = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Smith Hub</title>
+<title>Beatrix Hub</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --text:#101828; --muted:#667085; --line:#e4e7ec; --leave:#b54708; --arrive:#067647; --accent:#1570ef; --danger:#d92d20; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0c111d; --card:#161b26; --text:#f5f5f6; --muted:#94969c; --line:#333741; --leave:#fdb022; --arrive:#47cd89; --accent:#53b1fd; --danger:#f97066; } }
@@ -23,12 +23,12 @@ export const DASHBOARD = `<!doctype html>
   .tabs button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
 </style></head>
 <body><main>
-  <h1>Smith hub</h1>
+  <h1>Beatrix hub</h1>
   <p class="muted"><span id="status">…</span> <button id="notify" hidden>Enable notifications</button> <button id="forget" hidden>Forget token</button></p>
   <form id="login" class="row" hidden><input id="token" type="password" placeholder="Hub token (your passphrase)" autocomplete="current-password"><button>Unlock</button></form>
 
   <section id="app" hidden>
-    <h2>What Smith remembers</h2>
+    <h2>What Beatrix remembers</h2>
     <div class="row tabs">
       <button data-kind="core" aria-pressed="true">Profile</button>
       <button data-kind="note" aria-pressed="false">Notes</button>
@@ -45,16 +45,16 @@ export const DASHBOARD = `<!doctype html>
 
     <h2>Location signals</h2>
     <ul id="list"></ul>
-    <p id="empty" class="muted" hidden>No signals yet. Use “Test hub connection” in Smith’s settings.</p>
+    <p id="empty" class="muted" hidden>No signals yet. Use “Test hub connection” in Beatrix’s settings.</p>
   </section>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
   const label = { leaving: 'is leaving', arrived: 'arrived at' };
   const emptyText = {
-    core: 'Nothing yet. Tell Smith something like “remember that I’m vegetarian”.',
+    core: 'Nothing yet. Tell Beatrix something like “remember that I’m vegetarian”.',
     note: 'No long-term notes yet.',
-    journal: 'No journal entries yet. Smith writes one each night from the day’s conversations.',
+    journal: 'No journal entries yet. Beatrix writes one each night from the day’s conversations.',
   };
   let token = ''; try { token = localStorage.getItem('smithToken') || ''; } catch {}
   let kind = 'core', query = '', memories = [];

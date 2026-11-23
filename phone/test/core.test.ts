@@ -177,7 +177,7 @@ test('voices: premium detected from identifier, novelty and non-English removed,
     { identifier: 'com.apple.speech.synthesis.voice.Zarvox', name: 'Zarvox', language: 'en-US', quality: 'Default' },
     { identifier: 'com.apple.voice.compact.fr-FR.Thomas', name: 'Thomas', language: 'fr-FR', quality: 'Default' },
   ]);
-  assert.deepEqual(ranked.map((v) => v.name), ['Zoe', 'Evan', 'Samantha', 'Daniel']);
+  assert.deepEqual(ranked.map((v) => v.name), ['Daniel', 'Zoe', 'Evan', 'Samantha']); // British first
 });
 
 test('hub addresses: old webhook URLs and trailing slashes are normalised', () => {
@@ -196,7 +196,7 @@ test('conversation history resets after a quiet spell and is capped', () => {
   assert.deepEqual(activeHistory([], T), []);
 });
 
-import { applyActions, parseActions, placesForSmith } from '../src/core.ts';
+import { applyActions, parseActions, placesForBeatrix } from '../src/core.ts';
 
 test('parseActions keeps only well-formed actions', () => {
   const acts = parseActions([
@@ -239,7 +239,7 @@ test('applyActions without a location skips new places with a note', () => {
   const { places: next, notes } = applyActions([home], [{ type: 'add_place', name: 'Gym', task: '', remindOnce: false }], null);
   assert.equal(next.length, 1);
   assert.match(notes[0], /couldn't get your location/);
-  assert.deepEqual(Object.keys(placesForSmith([home])[0]).sort(), ['enabled', 'id', 'name', 'remindOnce', 'task']);
+  assert.deepEqual(Object.keys(placesForBeatrix([home])[0]).sort(), ['enabled', 'id', 'name', 'remindOnce', 'task']);
 });
 
 import { parseClock, formatClock, localDate, shouldAutoPlayBriefing } from '../src/core.ts';
@@ -268,14 +268,14 @@ test('briefing auto-plays once a day, between the briefing time and noon', () =>
 import { speakUrl, CLOUD_VOICES } from '../src/core.ts';
 
 test('cloud voice URL', () => {
-  assert.equal(CLOUD_VOICES[0].id, DEFAULT_SETTINGS.cloudVoice);
+  assert.equal(CLOUD_VOICES[0].id, 'neptune');
   assert.equal(speakUrl({ hubUrl: 'https://hub.example/', cloudVoice: 'neptune' }, ' Good evening & welcome '), 'https://hub.example/speak?voice=neptune&text=Good%20evening%20%26%20welcome');
   assert.equal(speakUrl({ hubUrl: 'https://hub.example', cloudVoice: '' }, 'hi'), '');
   assert.equal(speakUrl({ hubUrl: '', cloudVoice: 'neptune' }, 'hi'), '');
   assert.equal(speakUrl({ hubUrl: 'https://h', cloudVoice: 'neptune' }, 'x'.repeat(3000)).length, 'https://h/speak?voice=neptune&text='.length + 2000);
 });
 
-import { eventTimes, eventForSmith } from '../src/core.ts';
+import { eventTimes, eventForBeatrix } from '../src/core.ts';
 
 test('calendar: event times from Smith are local, all-day events span the day', () => {
   const t = eventTimes({ start: '2026-11-28T10:00', durationMinutes: 30, allDay: false })!;
@@ -289,9 +289,9 @@ test('calendar: event times from Smith are local, all-day events span the day', 
 });
 
 test('calendar: events are shaped for Smith, actions are validated', () => {
-  const allDay = eventForSmith({ title: 'Trip', startDate: new Date(2026, 11, 1), endDate: new Date(2026, 11, 2), allDay: true, location: null });
+  const allDay = eventForBeatrix({ title: 'Trip', startDate: new Date(2026, 11, 1), endDate: new Date(2026, 11, 2), allDay: true, location: null });
   assert.deepEqual([allDay.start, allDay.end, allDay.location], ['2026-12-01', '2026-12-02', '']);
-  const timed = eventForSmith({ startDate: '2026-11-24T16:00:00.000Z', endDate: '2026-11-24T17:00:00.000Z' });
+  const timed = eventForBeatrix({ startDate: '2026-11-24T16:00:00.000Z', endDate: '2026-11-24T17:00:00.000Z' });
   assert.deepEqual([timed.title, timed.start, timed.allDay], ['Untitled event', '2026-11-24T16:00:00.000Z', false]);
   assert.deepEqual(parseActions([
     { type: 'add_event', title: 'Dentist', start: '2026-11-28T10:00', durationMinutes: 60, allDay: false, location: '' },
@@ -331,7 +331,7 @@ test('texts: Smith sets them up with a number from Contacts, or turns them off',
     [on.places[0].textWhen, on.places[0].textTo, on.places[0].textToName, on.places[0].textMessage],
     ['leave', '+15551234567', 'Sam Smith', 'On my way home'],
   );
-  assert.equal(placesForSmith(on.places)[0].text?.to, 'Sam Smith');
+  assert.equal(placesForBeatrix(on.places)[0].text?.to, 'Sam Smith');
   const notFound = applyActions([office], [acts[0]], null);
   assert.match(notFound.notes[0], /couldn't find a phone number for Sam/);
   assert.equal(applyActions(on.places, [acts[1]], null).places[0].textWhen, '');
@@ -411,4 +411,21 @@ test('Activity shows what happened in plain words, nothing for quiet arrivals or
   assert.equal(planEvent('exit', 'home', places, settings, EMPTY_STATE, T).log, 'Left Home: told your hub');
   assert.equal(planEvent('enter', 'home', places, settings, EMPTY_STATE, T).log, ''); // nothing to do on arriving home
   assert.equal(planEvent('exit', 'nowhere', places, settings, EMPTY_STATE, T).log, '');
+});
+
+import { pickBeatrixVoice } from '../src/core.ts';
+
+test("Beatrix's voice: Serena Premium if downloaded, else the best British female voice", () => {
+  const v = (identifier: string, name: string, language: string) => ({ identifier, name, language, quality: 'Default' });
+  const all = rankVoices([
+    v('com.apple.voice.compact.en-GB.Daniel', 'Daniel', 'en-GB'),
+    v('com.apple.voice.enhanced.en-GB.Kate', 'Kate', 'en-GB'),
+    v('com.apple.voice.premium.en-GB.Serena', 'Serena', 'en-GB'),
+    v('com.apple.voice.premium.en-US.Zoe', 'Zoe', 'en-US'),
+  ]);
+  assert.equal(pickBeatrixVoice(all), 'com.apple.voice.premium.en-GB.Serena');
+  assert.equal(pickBeatrixVoice(all.filter((x) => x.name !== 'Serena')), 'com.apple.voice.enhanced.en-GB.Kate');
+  assert.equal(pickBeatrixVoice(all.filter((x) => x.language === 'en-GB' && x.name === 'Daniel')), 'com.apple.voice.compact.en-GB.Daniel');
+  assert.equal(pickBeatrixVoice([]), '');
+  assert.equal(DEFAULT_SETTINGS.cloudVoice, ''); // iPhone voice by default
 });

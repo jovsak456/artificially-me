@@ -1,6 +1,6 @@
-# Smith on your Mac: messages sync
+# Beatrix on your Mac: messages sync
 
-Sends your texts with one person (e.g. your wife), both hers and yours, to your Smith hub, so Smith can keep track of what she's asked and follow up with you.
+Sends your texts with one person (e.g. your wife), both hers and yours, to your Beatrix hub, so Beatrix can keep track of what she's asked and follow up with you.
 
 - Reads `~/Library/Messages/chat.db` for the 1-to-1 conversation only (no group chats). Read-only: it never sends or changes messages.
 - Uses only tools built into macOS: `osascript`, `sqlite3`, `curl`.
