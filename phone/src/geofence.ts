@@ -44,7 +44,7 @@ export async function handleGeofenceEvent(kind: GeofenceKind, placeId: string): 
   const [places, settings, state] = await Promise.all([loadPlaces(), loadSettings(), loadState()]);
   const plan = planEvent(kind, placeId, places, settings, state, Date.now());
   await saveState(plan.state);
-  await appendLog(plan.log);
+  if (plan.log) await appendLog(plan.log);
 
   if (plan.placePatch) {
     await savePlaces(places.map((p) => (p.id === placeId ? { ...p, ...plan.placePatch } : p)));

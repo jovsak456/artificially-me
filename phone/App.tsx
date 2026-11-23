@@ -321,6 +321,8 @@ function Main() {
     );
   }
 
+  // Older versions logged internal noise (ignored repeats, cooldowns); hide it.
+  const visibleLog = log.filter((e) => !/^Ignored |suppressed \(cooldown\)|signal queued|reminder shown$/.test(e.text) && !/^(Arrived at|Left) [^:]+$/.test(e.text));
   const watched = regionsFor(places).length;
   const overLimit = places.filter(isMonitored).length > MAX_REGIONS;
 
@@ -429,8 +431,8 @@ function Main() {
           </Pressable>
         ) : null}
       </View>
-      {log.length === 0 ? <Text style={styles.muted}>Nothing yet.</Text> : null}
-      {log.slice(0, 30).map((e, i) => (
+      {visibleLog.length === 0 ? <Text style={styles.muted}>Nothing yet.</Text> : null}
+      {visibleLog.slice(0, 20).map((e, i) => (
         <Text key={i} style={styles.logLine}>
           <Text style={styles.muted}>{formatTime(e.at)} </Text>
           {e.text}

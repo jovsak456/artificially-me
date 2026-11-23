@@ -109,7 +109,7 @@ export interface Plan {
   placePatch: Partial<Place> | null;
   /** New tracker state to persist. Always returned. */
   state: TrackerState;
-  /** Human readable explanation for the event log. */
+  /** What happened, for the Activity list ('' = nothing worth showing). */
   log: string;
 }
 
@@ -256,13 +256,13 @@ export function planEvent(
   now: number,
 ): Plan {
   const place = places.find((p) => p.id === placeId);
-  const none = (log: string, s: TrackerState = state): Plan => ({
+  const none = (_why: string, s: TrackerState = state): Plan => ({
     reminder: null,
     signal: null,
     text: null,
     placePatch: null,
     state: s,
-    log,
+    log: '',
   });
 
   if (!place) return none(`Ignored ${kind} for unknown place ${placeId}`);
@@ -295,36 +295,44 @@ export function planEvent(
 
   if (kind === 'enter') {
     if (place.remindOnArrive && task) {
-      if (coolingDown('remind')) notes.push('reminder suppressed (cooldown)');
+      if (coolingDown('remind')) {
+        // Reminded a moment ago (GPS wobble at the edge): stay quiet.
+      }
       else {
         reminder = { title: `You're at ${place.name}`, body: task, spoken: spokenReminder(place.name, task, new Date(now)) };
         mark('remind');
-        notes.push('reminder shown');
+        notes.push(`reminded you: ${task}`);
         if (place.remindOnce) placePatch = { task: '' };
       }
     }
     if (place.signalOnArrive && signalsOn) {
-      if (coolingDown('arrived')) notes.push('arrived signal suppressed (cooldown)');
+      if (coolingDown('arrived')) {
+        // Already told the hub a moment ago.
+      }
       else {
         signal = buildSignal('arrived', place, settings, now);
         mark('arrived');
-        notes.push('arrived signal queued');
+        notes.push('told your hub');
       }
     }
   } else {
     if (place.signalOnLeave && signalsOn) {
-      if (coolingDown('leaving')) notes.push('leaving signal suppressed (cooldown)');
+      if (coolingDown('leaving')) {
+        // Already told the hub a moment ago.
+      }
       else {
         signal = buildSignal('leaving', place, settings, now);
         mark('leaving');
-        notes.push('leaving signal queued');
+        notes.push('told your hub');
       }
     }
   }
 
   let text: TextPrompt | null = null;
   if (hasText(place) && place.textWhen === (kind === 'enter' ? 'arrive' : 'leave')) {
-    if (coolingDown('text')) notes.push('text suppressed (cooldown)');
+    if (coolingDown('text')) {
+      // Offered a moment ago.
+    }
     else {
       text = { to: place.textTo.trim(), name: place.textToName.trim() || place.textTo.trim(), message: place.textMessage.trim() };
       mark('text');
@@ -339,7 +347,8 @@ export function planEvent(
     text,
     placePatch,
     state: next,
-    log: `${verb} ${place.name}${notes.length ? ': ' + notes.join(', ') : ''}`,
+    // Activity only shows what Smith actually did for you; quiet arrivals and repeats aren't logged.
+    log: notes.length ? `${verb} ${place.name}: ${notes.join(', ')}` : '',
   };
 }
 
