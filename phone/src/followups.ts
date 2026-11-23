@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pushToken } from './push';
-import { followupDue, followupTitle, hubEndpoint, parseFollowups, placesForSmith, type Followup, type Place, type Settings } from './core';
+import { followupRemindAt, followupTitle, hubEndpoint, parseFollowups, placesForSmith, type Followup, type Place, type Settings } from './core';
 
 const KEY = 'lr.followups';
 const NOTIFIED_KEY = 'lr.followupsNotified';
@@ -58,11 +58,11 @@ async function scheduleTimed(followups: Followup[]): Promise<void> {
     );
     const now = Date.now();
     for (const f of followups) {
-      const due = followupDue(f);
+      const due = followupRemindAt(f);
       if (!due || due.getTime() <= now) continue;
       await Notifications.scheduleNotificationAsync({
         identifier: PREFIX + f.id,
-        content: { title: followupTitle(f), body: f.text, data: { followup: f.id }, sound: true },
+        content: { title: followupTitle(f), body: [f.text, f.where].filter(Boolean).join(' · '), data: { followup: f.id }, sound: true },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: due },
       });
     }
@@ -110,4 +110,20 @@ export async function completeFollowup(settings: Settings, id: string): Promise<
   } catch {
     return false;
   }
+}
+
+const CAL_KEY = 'lr.followupsInCalendar';
+
+/** Ids of plans already added to the calendar from the "From …" card. */
+export async function loadAddedToCalendar(): Promise<string[]> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(CAL_KEY)) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+export async function markAddedToCalendar(id: string): Promise<void> {
+  const ids = await loadAddedToCalendar();
+  if (!ids.includes(id)) await AsyncStorage.setItem(CAL_KEY, JSON.stringify([...ids, id].slice(-200)));
 }

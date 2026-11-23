@@ -1,45 +1,69 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Followup, Place } from './core';
 
-/** Open requests from texts, with a tick to mark each done. Hidden when there are none. */
+const KIND_LABEL: Record<Followup['kind'], string> = { task: 'To do', plan: 'Plan', info: 'Note' };
+
+/**
+ * Tasks, plans and details from texts, with their times and places, so nothing gets missed.
+ * Tick to mark done; plans can be added to the calendar. Hidden when there are none.
+ */
 export function Followups({
   followups,
   contact,
   places,
+  inCalendar,
   onDone,
+  onAddToCalendar,
 }: {
   followups: Followup[];
   contact: string;
   places: Place[];
+  inCalendar: string[];
   onDone: (id: string) => void;
+  onAddToCalendar: (f: Followup) => void;
 }) {
   if (!followups.length) return null;
   const placeName = (id: string) => places.find((p) => p.id === id)?.name;
-  const dueText = (due: string) => {
-    const [d, t] = due.split('T');
-    const date = new Date(`${d}T${t ?? '00:00'}`);
-    return Number.isNaN(date.getTime())
-      ? due
-      : date.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const timeText = (due: string) => {
+    const m = due.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+    if (!m) return due;
+    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    return d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   };
+  // Soonest first; items without a time after.
+  const sorted = [...followups].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   return (
     <View style={styles.card}>
       <Text style={styles.h2}>{contact ? `From ${contact}` : 'From your texts'}</Text>
-      {followups.map((f) => (
-        <View key={f.id} style={styles.row}>
-          <Pressable onPress={() => onDone(f.id)} hitSlop={10} style={styles.tick} accessibilityLabel={`Mark "${f.text}" done`}>
-            <Text style={styles.tickText}>✓</Text>
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.text}>{f.text}</Text>
-            {f.due || (f.placeId && placeName(f.placeId)) ? (
-              <Text style={styles.muted}>
-                {[f.due ? dueText(f.due) : '', f.placeId && placeName(f.placeId) ? `at ${placeName(f.placeId)}` : ''].filter(Boolean).join(' · ')}
+      {sorted.map((f) => {
+        const where = [f.where, f.placeId && placeName(f.placeId) && placeName(f.placeId) !== f.where ? placeName(f.placeId) : '']
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <View key={f.id} style={styles.row}>
+            <Pressable onPress={() => onDone(f.id)} hitSlop={10} style={styles.tick} accessibilityLabel={`Mark "${f.text}" done`}>
+              <Text style={styles.tickText}>✓</Text>
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.text}>
+                <Text style={styles.kind}>{KIND_LABEL[f.kind]} · </Text>
+                {f.text}
               </Text>
-            ) : null}
+              {f.due ? <Text style={styles.detail}>🕒 {timeText(f.due)}</Text> : null}
+              {where ? <Text style={styles.detail}>📍 {where}</Text> : null}
+              {f.kind === 'plan' && f.due ? (
+                inCalendar.includes(f.id) ? (
+                  <Text style={styles.muted}>In your calendar</Text>
+                ) : (
+                  <Pressable onPress={() => onAddToCalendar(f)} hitSlop={6}>
+                    <Text style={styles.link}>+ Add to calendar</Text>
+                  </Pressable>
+                )
+              ) : null}
+            </View>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -51,5 +75,8 @@ const styles = StyleSheet.create({
   tick: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: '#12B76A', alignItems: 'center', justifyContent: 'center' },
   tickText: { color: '#12B76A', fontSize: 15, fontWeight: '700' },
   text: { fontSize: 15, color: '#101828' },
-  muted: { color: '#667085', fontSize: 13, marginTop: 2 },
+  kind: { color: '#667085', fontWeight: '600' },
+  detail: { fontSize: 14, color: '#344054', marginTop: 3 },
+  muted: { color: '#667085', fontSize: 13, marginTop: 4 },
+  link: { color: '#1570EF', fontSize: 14, marginTop: 4 },
 });

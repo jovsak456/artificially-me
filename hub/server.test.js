@@ -562,33 +562,46 @@ test('messages from the Mac and the iPhone shortcut are merged without duplicate
   assert.deepEqual(parseIngest({ messages: [{ from: 'her', text: 'x' }, { from: 'them', text: ' ' }, { from: 'me', text: 'ok' }] }).messages.length, 1);
 });
 
-test('follow-ups: added with due time and place, closed by updates, no duplicates', () => {
+const u = (o) => ({ action: 'add', id: '', kind: 'task', text: '', when: '', where: '', place_id: '', remind_before_minutes: 0, ...o });
+
+test('items: tasks, plans and details are kept with exact times and places; changes update in place', () => {
   const now = new Date('2026-11-23T18:00:00Z');
   const places = [{ id: 'shop', name: 'Shop' }];
   let { followups, changed } = applyFollowupUpdates([], [
-    { action: 'add', id: '', text: 'Pick up milk', due: '', place_id: 'shop' },
-    { action: 'add', id: '', text: 'Call the plumber', due: '2026-11-24T09:00', place_id: 'nowhere' },
-    { action: 'add', id: '', text: 'pick up milk', due: '', place_id: '' },
-    { action: 'add', id: '', text: 'Bad due', due: 'tomorrow', place_id: '' },
+    u({ text: 'Pick up milk', place_id: 'shop' }),
+    u({ kind: 'plan', text: "Dinner at Mom's", when: '2026-11-28T18:00', where: "Mom's house", remind_before_minutes: 60 }),
+    u({ kind: 'plan', text: 'Parent evening', when: '2026-11-25T19:00', where: 'School hall' }), // no lead given → 30
+    u({ kind: 'info', text: 'School is closed Monday' }),
+    u({ text: 'pick up milk', place_id: 'shop' }), // duplicate
+    u({ text: 'Bad time', when: 'tomorrow' }),
   ], { places, contact: 'Sam', now });
-  assert.equal(changed, 3);
-  assert.deepEqual(followups.map((f) => [f.id, f.text, f.due, f.placeId, f.from]), [
-    ['f1', 'Pick up milk', '', 'shop', 'Sam'],
-    ['f2', 'Call the plumber', '2026-11-24T09:00', '', 'Sam'],
-    ['f3', 'Bad due', '', '', 'Sam'],
+  assert.equal(changed, 5);
+  assert.deepEqual(followups.map((f) => [f.id, f.kind, f.text, f.due, f.where, f.placeId, f.remindBefore]), [
+    ['f1', 'task', 'Pick up milk', '', '', 'shop', 0],
+    ['f2', 'plan', "Dinner at Mom's", '2026-11-28T18:00', "Mom's house", '', 60],
+    ['f3', 'plan', 'Parent evening', '2026-11-25T19:00', 'School hall', '', 30],
+    ['f4', 'info', 'School is closed Monday', '', '', '', 0],
+    ['f5', 'task', 'Bad time', '', '', '', 0],
   ]);
-  ({ followups, changed } = applyFollowupUpdates(followups, [{ action: 'done', id: 'f1', text: '', due: '', place_id: '' }, { action: 'drop', id: 'f9', text: '', due: '', place_id: '' }], { places, contact: 'Sam', now }));
-  assert.equal(changed, 1);
+  // "Make it 6:30": same item, new time, flagged as changed.
+  followups[1].pushedNew = true;
+  followups[1].pushedDue = true;
+  ({ followups, changed } = applyFollowupUpdates(followups, [
+    { ...u({ kind: 'plan', text: "Dinner at Mom's", when: '2026-11-28T18:30', where: "Mom's house", remind_before_minutes: 60 }), action: 'update', id: 'f2' },
+    { ...u({}), action: 'done', id: 'f1' },
+    { ...u({}), action: 'update', id: 'f99' },
+  ], { places, contact: 'Sam', now }));
+  assert.equal(changed, 2);
+  const dinner = followups.find((f) => f.id === 'f2');
+  assert.deepEqual([dinner.due, dinner.changed, dinner.pushedDue, followups.filter((f) => f.kind === 'plan').length], ['2026-11-28T18:30', true, false, 2]);
   assert.equal(followups.find((f) => f.id === 'f1').status, 'done');
-  // Ids keep counting up after closing.
-  ({ followups } = applyFollowupUpdates(followups, [{ action: 'add', id: '', text: 'Book dinner', due: '', place_id: '' }], { places, contact: 'Sam', now }));
-  assert.equal(followups.at(-1).id, 'f4');
+  ({ followups } = applyFollowupUpdates(followups, [u({ text: 'Book dinner' })], { places, contact: 'Sam', now }));
+  assert.equal(followups.at(-1).id, 'f6'); // ids keep counting up
 });
 
-test('texts flow: ingest asks Claude, the phone syncs follow-ups, Smith sees and completes them', async () => {
+test('texts flow: ingest asks Claude, the phone syncs items, Smith sees and completes them', async () => {
   const store = memoryStore();
   const app0 = createApp({ store, token: 't', log: () => {} });
-  // The phone shares its places first.
   const sync0 = await (await app0.handle(req('POST', '/sync', { token: 't', body: { places: [{ id: 'shop', name: 'Shop' }] } }))).json();
   assert.deepEqual(sync0.followups, []);
 
@@ -598,11 +611,11 @@ test('texts flow: ingest asks Claude, the phone syncs follow-ups, Smith sees and
       const c = params.messages[0].content;
       assert.match(c, /Sam: Can you get milk on your way home\?/);
       assert.match(c, /id shop: Shop/);
-      return textReply(JSON.stringify({ updates: [{ action: 'add', id: '', text: 'Pick up milk', due: '', place_id: 'shop' }] }));
+      return textReply(JSON.stringify({ updates: [{ action: 'add', id: '', kind: 'task', text: 'Pick up milk', when: '', where: '', place_id: 'shop', remind_before_minutes: 0 }] }));
     }
     const last = params.messages.at(-1);
     if (typeof last.content === 'string') {
-      assert.match(last.content, /Open requests from texts:\n- \[f1\] Pick up milk \(from Sam\), at Shop/);
+      assert.match(last.content, /From texts with Sam \(tasks, plans and details not to miss\):\n- \[f1\] \(task\) Pick up milk, saved place Shop \(shop\)/);
       return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('d', 'complete_followup', { followup_id: 'f1', status: 'done' })] };
     }
     assert.equal(last.content[0].content, 'Marked "Pick up milk" as done.');
@@ -611,7 +624,6 @@ test('texts flow: ingest asks Claude, the phone syncs follow-ups, Smith sees and
   const app = createApp({ store, token: 't', anthropic: claude, log: () => {} });
   const ingest = await (await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', messages: [{ from: 'them', text: 'Can you get milk on your way home?', at: '2026-11-23T17:00:00Z' }] } }))).json();
   assert.deepEqual([ingest.added, ingest.changed, ingest.followups.length], [1, 1, 1]);
-  // Same batch again (e.g. the Mac re-sending): nothing new, no Claude call.
   const again = await (await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', messages: [{ from: 'them', text: 'Can you get milk on your way home?', at: '2026-11-23T17:02:00Z' }] } }))).json();
   assert.equal(again.added, 0);
   assert.equal(claude.calls.length, 1);
@@ -663,26 +675,37 @@ test('local due times convert to UTC in the user\'s time zone, across DST', () =
   assert.ok(!isPushToken('hello'));
 });
 
-test('the phone registers for push; new requests are pushed once, due ones at their time', async () => {
+test('push: new items and changes at once with their details; plans ahead of time, tasks on time', async () => {
   const store = memoryStore();
   await store.setTimeZone('America/Chicago');
   const sent = [];
-  const claude = fakeClaude(() => textReply(JSON.stringify({ updates: [
-    { action: 'add', id: '', text: 'Pick up milk', due: '', place_id: '' },
-    { action: 'add', id: '', text: 'Call the plumber', due: '2026-11-24T09:00', place_id: '' },
-  ] })));
+  let reply = { updates: [
+    { action: 'add', id: '', kind: 'task', text: 'Call the plumber', when: '2026-11-24T09:00', where: '', place_id: '', remind_before_minutes: 0 },
+    { action: 'add', id: '', kind: 'plan', text: "Dinner at Mom's", when: '2026-11-24T18:00', where: "Mom's house", place_id: '', remind_before_minutes: 60 },
+  ] };
+  const claude = fakeClaude(() => textReply(JSON.stringify(reply)));
   const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: expoPush(sent) });
-  const sync = await (await app.handle(req('POST', '/sync', { token: 't', body: { pushToken: TOKEN } }))).json();
-  assert.equal(sync.push, true);
+  assert.equal((await (await app.handle(req('POST', '/sync', { token: 't', body: { pushToken: TOKEN } }))).json()).push, true);
 
-  await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', text: 'Can you get milk? And call the plumber tomorrow at 9' } }));
-  assert.deepEqual(sent.map((n) => [n.to, n.title, n.body]), [[TOKEN, 'Sam asked', 'Pick up milk'], [TOKEN, 'Sam asked', 'Call the plumber']]);
+  await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', text: 'Call the plumber tomorrow at 9. Dinner at Mom’s tomorrow at 6!' } }));
+  assert.deepEqual(sent.map((n) => [n.title, n.body]), [
+    ['Sam asked', 'Call the plumber · Tue 9:00 AM'],
+    ['Plan with Sam', "Dinner at Mom's · Tue 6:00 PM · Mom's house"],
+  ]);
 
-  // Not yet due (8:55 Chicago), then due (9:01), then already pushed.
+  // She changes the time: one "Changed" push, no duplicate item.
+  reply = { updates: [{ action: 'update', id: 'f2', kind: 'plan', text: "Dinner at Mom's", when: '2026-11-24T18:30', where: "Mom's house", place_id: '', remind_before_minutes: 60 }] };
+  await app.handle(req('POST', '/messages', { token: 't', body: { contact: 'Sam', text: 'Make it 6:30' } }));
+  assert.deepEqual(sent.at(-1), { ...sent.at(-1), title: 'Changed (Sam)', body: "Dinner at Mom's · now Tue 6:30 PM · Mom's house" });
+
+  // Task at 9:00 Chicago (15:00Z); plan one hour before 18:30 Chicago (00:30Z next day) → 23:30Z.
   assert.equal(await pushDueFollowups(store, new Date('2026-11-24T14:55:00Z'), expoPush(sent)), 0);
   assert.equal(await pushDueFollowups(store, new Date('2026-11-24T15:01:00Z'), expoPush(sent)), 1);
-  assert.equal(sent.at(-1).body, 'Reminder: Call the plumber');
-  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T15:06:00Z'), expoPush(sent)), 0);
+  assert.equal(sent.at(-1).body, 'Call the plumber');
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T23:25:00Z'), expoPush(sent)), 0);
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T23:31:00Z'), expoPush(sent)), 1);
+  assert.deepEqual([sent.at(-1).title, sent.at(-1).body], ['In 1 hour', "Dinner at Mom's · Tue 6:30 PM · Mom's house"]);
+  assert.equal(await pushDueFollowups(store, new Date('2026-11-24T23:36:00Z'), expoPush(sent)), 0);
 });
 
 test('a deleted app stops pushes; failed sends are retried next time', async () => {

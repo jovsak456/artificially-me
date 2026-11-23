@@ -741,6 +741,8 @@ export function pickNearest<T extends { latitude: number; longitude: number }>(
 
 export interface Followup {
   id: string;
+  /** task (something to do), plan (an arrangement at a time/place) or info (a detail to remember). */
+  kind: 'task' | 'plan' | 'info';
   text: string;
   /** Who asked, e.g. "Sam". */
   from: string;
@@ -748,6 +750,10 @@ export interface Followup {
   due: string;
   /** Place where it gets done, or ''. */
   placeId: string;
+  /** Location in words, e.g. "Mom's house", or ''. */
+  where: string;
+  /** Minutes before `due` to remind (plans). */
+  remindBefore: number;
 }
 
 /** Keep only well-formed follow-ups from the hub. */
@@ -757,12 +763,33 @@ export function parseFollowups(raw: unknown): Followup[] {
   return raw
     .filter((f) => f && typeof f === 'object' && str((f as Followup).id) && str((f as Followup).text))
     .slice(0, 100)
-    .map((f: Followup) => ({ id: f.id, text: f.text.slice(0, 200), from: str(f.from).slice(0, 60), due: str(f.due), placeId: str(f.placeId) }));
+    .map((f: Followup) => ({
+      id: f.id,
+      kind: f.kind === 'plan' || f.kind === 'info' ? f.kind : 'task',
+      text: f.text.slice(0, 200),
+      from: str(f.from).slice(0, 60),
+      due: str(f.due),
+      placeId: str(f.placeId),
+      where: str(f.where).slice(0, 200),
+      remindBefore: Number.isFinite(f.remindBefore) && f.remindBefore > 0 ? Math.min(f.remindBefore, 1440) : 0,
+    }));
 }
 
 /** When a follow-up is due, as a local Date; null if it has no time. */
 export function followupDue(f: Pick<Followup, 'due'>): Date | null {
   return f.due ? eventTimes({ start: f.due, durationMinutes: 0, allDay: false })?.startDate ?? null : null;
+}
+
+/** When to remind about it: its time, minus the lead time for plans. */
+export function followupRemindAt(f: Pick<Followup, 'due' | 'remindBefore'>): Date | null {
+  const due = followupDue(f);
+  return due ? new Date(due.getTime() - (f.remindBefore || 0) * 60_000) : null;
+}
+
+/** A calendar event for a plan, so it sits with everything else. */
+export function followupEvent(f: Followup): Extract<SmithAction, { type: 'add_event' }> | null {
+  if (!f.due) return null;
+  return { type: 'add_event', title: f.text, start: f.due, durationMinutes: 60, allDay: false, location: f.where };
 }
 
 /** Places that should be watched for arrival because a request is tied to them. */
@@ -771,6 +798,8 @@ export function followupPlaceIds(followups: Followup[]): Set<string> {
 }
 
 /** Notification text for a request, e.g. "Sam asked: Pick up milk". */
-export function followupTitle(f: Pick<Followup, 'from'>): string {
+export function followupTitle(f: Pick<Followup, 'from'> & Partial<Pick<Followup, 'kind'>>): string {
+  if (f.kind === 'plan') return f.from ? `Plan with ${f.from}` : 'Plan';
+  if (f.kind === 'info') return f.from ? `From ${f.from}` : 'Worth knowing';
   return f.from ? `${f.from} asked` : 'From your texts';
 }

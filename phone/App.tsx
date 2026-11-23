@@ -35,6 +35,7 @@ import {
   looksLikeNumber,
   type TextWhen,
   type Followup,
+  followupEvent,
   applyActions,
   type Place,
   type Settings,
@@ -53,7 +54,7 @@ import { Briefing } from './src/Briefing';
 import { applyCalendarActions } from './src/calendar';
 import { resolveRecipient } from './src/contacts';
 import { findPlace } from './src/geocode';
-import { completeFollowup, loadFollowups, syncFollowups } from './src/followups';
+import { completeFollowup, loadAddedToCalendar, loadFollowups, markAddedToCalendar, syncFollowups } from './src/followups';
 import { Followups } from './src/Followups';
 import * as Notifications from 'expo-notifications';
 import { Linking } from 'react-native';
@@ -96,6 +97,7 @@ function Main() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [followups, setFollowups] = useState<Followup[]>([]);
+  const [inCalendar, setInCalendar] = useState<string[]>([]);
   const [contact, setContact] = useState('');
 
   // A tapped "Text Sam?" notification opens Messages with the text filled in. The hook also
@@ -128,6 +130,7 @@ function Main() {
     setMonitoring(active);
     const f = await loadFollowups();
     setFollowups(f.followups);
+    setInCalendar(await loadAddedToCalendar());
     setContact(f.contact);
     setLoaded(true);
     return { places: p, settings: s, active };
@@ -336,6 +339,18 @@ function Main() {
         followups={followups}
         contact={contact}
         places={places}
+        inCalendar={inCalendar}
+        onAddToCalendar={async (f) => {
+          const event = followupEvent(f);
+          if (!event) return;
+          const notes = await applyCalendarActions(settings, [event]);
+          if (notes.length) {
+            Alert.alert('Not added', notes.join(' '));
+            return;
+          }
+          await markAddedToCalendar(f.id);
+          setInCalendar((ids) => [...ids, f.id]);
+        }}
         onDone={async (id) => {
           setFollowups((list) => list.filter((f) => f.id !== id));
           if (!(await completeFollowup(settings, id))) Alert.alert("Couldn't reach the hub", 'Try ticking it off again in a moment.');

@@ -55,17 +55,22 @@ export function mergeMessages(conversation, incoming) {
   return { conversation: out.slice(-MAX_MESSAGES), added };
 }
 
-export const FOLLOWUP_PROMPT = `You help a personal assistant called Smith keep track of what one particular person has asked the user to do in their text messages.
-You get the recent conversation (the other person is "them", the user is "me"), the list of open follow-ups, and the user's saved places.
-Return updates to the follow-up list:
-- "add" for each new, concrete request or commitment the user should act on ("can you pick up milk", "call the plumber tomorrow", "don't forget mum's birthday on Friday"). Not for questions already answered in the chat, small talk, or things she'll do herself.
-- "done" when the conversation shows an open follow-up is handled (the user said they did it, or she says it's sorted).
-- "drop" when it's clearly cancelled or no longer relevant.
-For each "add":
-- text: a short reminder in the second person, e.g. "Pick up milk".
-- due: local time YYYY-MM-DDTHH:MM if a time follows from the messages (resolve "tomorrow morning" to 09:00, "tonight" to 18:00, "after work" to 17:30 on that day), otherwise an empty string.
-- place_id: the id of a saved place where it naturally gets done ("on your way home" → home or the shop it involves), otherwise an empty string.
-Never invent requests. If nothing changes, return an empty list.`;
+export const FOLLOWUP_PROMPT = `You help a personal assistant called Smith make sure the user never misses an important detail from their texts with one particular person, especially anything about a time or a place.
+You get the recent conversation (the other person is "them", the user is "me"), the current list of items, and the user's saved places.
+Keep the list accurate by returning updates:
+- "add" a new item for each of these, if it isn't already on the list:
+  - kind "task": something the user is asked or agreed to do ("pick up milk", "call the plumber tomorrow").
+  - kind "plan": an arrangement at a time and/or place that involves the user ("dinner at Mom's Saturday at 6", "kids' pickup is at the side door at 3:15").
+  - kind "info": a detail the user needs to remember that isn't a task or plan ("school is closed Monday", "the gate code is changing on Friday" — but never codes, passwords or card numbers themselves).
+- "update" an existing item when its details change ("make it 6:30", "let's meet at the cafe instead"). Give the item's id and the full corrected values. Never add a second item for the same thing.
+- "done" when the conversation shows an item is handled or the plan has happened; "drop" when it's cancelled.
+For each add/update:
+- text: short and specific, second person for tasks ("Pick up milk"), plain for plans and info ("Dinner at Mom's").
+- when: local time YYYY-MM-DDTHH:MM if a time follows from the messages (resolve "tomorrow morning" to 09:00, "tonight" to 18:00, "after work" to 17:30 on that day; for an all-day date use 09:00), otherwise "". Be exact; times are what matter most.
+- where: the location in words as she gave it ("Mom's house", "side door of Lincoln Elementary"), otherwise "".
+- place_id: the id of a matching saved place, otherwise "". For a task, also the saved place where it naturally gets done ("on your way home" → the shop or home it involves).
+- remind_before_minutes: how long before "when" to remind the user. 30 for most plans, more if travel or getting ready is implied (60–120), 0 for tasks and info.
+Never invent anything that isn't in the messages. If nothing changes, return an empty list.`;
 
 export const FOLLOWUP_SCHEMA = {
   type: 'object',
@@ -75,13 +80,16 @@ export const FOLLOWUP_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['add', 'done', 'drop'] },
+          action: { type: 'string', enum: ['add', 'update', 'done', 'drop'] },
           id: { type: 'string' },
+          kind: { type: 'string', enum: ['task', 'plan', 'info'] },
           text: { type: 'string' },
-          due: { type: 'string' },
+          when: { type: 'string' },
+          where: { type: 'string' },
           place_id: { type: 'string' },
+          remind_before_minutes: { type: 'integer' },
         },
-        required: ['action', 'id', 'text', 'due', 'place_id'],
+        required: ['action', 'id', 'kind', 'text', 'when', 'where', 'place_id', 'remind_before_minutes'],
         additionalProperties: false,
       },
     },
@@ -98,6 +106,20 @@ function when(iso, timeZone) {
   }
 }
 
+const KINDS = new Set(['task', 'plan', 'info']);
+const kindOf = (f) => (KINDS.has(f.kind) ? f.kind : 'task');
+
+/** One line per item, as both the analysis and Smith see it. */
+function itemLine(f, places = []) {
+  const placeName = f.placeId ? places.find((p) => p.id === f.placeId)?.name : '';
+  const bits = [`[${f.id}] (${kindOf(f)}) ${f.text}`];
+  if (f.due) bits.push(`when ${f.due}`);
+  if (f.where) bits.push(`where ${f.where}`);
+  if (placeName) bits.push(`saved place ${placeName}${f.placeId ? ` (${f.placeId})` : ''}`);
+  if (f.remindBefore) bits.push(`remind ${f.remindBefore} min before`);
+  return '- ' + bits.join(', ');
+}
+
 export function buildFollowupRequest({ conversation, followups, places, contact, timeZone, now }) {
   const name = contact || 'them';
   const talk = conversation
@@ -107,9 +129,7 @@ export function buildFollowupRequest({ conversation, followups, places, contact,
   const open = followups.filter((f) => f.status === 'open');
   const parts = [
     `It is now ${when(now.toISOString(), timeZone)} for the user.`,
-    open.length
-      ? `Open follow-ups:\n${open.map((f) => `- [${f.id}] ${f.text}${f.due ? ` (due ${f.due})` : ''}${f.placeId ? ` (at place ${f.placeId})` : ''}`).join('\n')}`
-      : 'Open follow-ups: none.',
+    open.length ? `Current items:\n${open.map((f) => itemLine(f, places)).join('\n')}` : 'Current items: none.',
     places.length ? `Saved places:\n${places.map((p) => `- id ${p.id}: ${p.name}`).join('\n')}` : 'Saved places: none.',
     `Conversation with ${name}:\n${talk || '(empty)'}`,
   ];
@@ -126,7 +146,21 @@ export function buildFollowupRequest({ conversation, followups, places, contact,
 
 const LOCAL_DUE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
-/** Apply Claude's updates to the follow-up list. Returns { followups, changed }. */
+/** Turn one add/update into clean item fields. */
+function fields(u, placeIds) {
+  const kind = KINDS.has(u.kind) ? u.kind : 'task';
+  const minutes = Number.isInteger(u.remind_before_minutes) ? Math.min(Math.max(u.remind_before_minutes, 0), 24 * 60) : 0;
+  return {
+    kind,
+    text: typeof u.text === 'string' ? u.text.trim().slice(0, 200) : '',
+    due: LOCAL_DUE.test(u.when ?? '') ? u.when : '',
+    where: typeof u.where === 'string' ? u.where.trim().slice(0, 200) : '',
+    placeId: placeIds.has(u.place_id) ? u.place_id : '',
+    remindBefore: kind === 'plan' ? minutes || 30 : minutes,
+  };
+}
+
+/** Apply Claude's updates to the item list. Returns { followups, changed }. */
 export function applyFollowupUpdates(followups, updates, { places, contact, now }) {
   const list = followups.map((f) => ({ ...f }));
   const placeIds = new Set(places.map((p) => p.id));
@@ -135,25 +169,29 @@ export function applyFollowupUpdates(followups, updates, { places, contact, now 
   const at = now.toISOString();
   for (const u of updates ?? []) {
     if (u.action === 'add') {
-      const text = typeof u.text === 'string' ? u.text.trim().slice(0, 200) : '';
-      if (!text) continue;
-      if (list.some((f) => f.status === 'open' && norm(f.text) === norm(text))) continue;
-      list.push({
-        id: `f${++seq}`,
-        text,
-        from: contact || '',
-        due: LOCAL_DUE.test(u.due ?? '') ? u.due : '',
-        placeId: placeIds.has(u.place_id) ? u.place_id : '',
-        status: 'open',
-        createdAt: at,
-        updatedAt: at,
-      });
+      const f = fields(u, placeIds);
+      if (!f.text) continue;
+      if (list.some((x) => x.status === 'open' && norm(x.text) === norm(f.text) && (x.due || '') === f.due)) continue;
+      list.push({ id: `f${++seq}`, ...f, from: contact || '', status: 'open', createdAt: at, updatedAt: at });
+      changed++;
+    } else if (u.action === 'update') {
+      const x = list.find((y) => y.id === u.id && y.status === 'open');
+      if (!x) continue;
+      const f = fields(u, placeIds);
+      const timeOrPlaceChanged = f.due !== (x.due || '') || f.where !== (x.where || '') || f.placeId !== (x.placeId || '');
+      Object.assign(x, { ...f, text: f.text || x.text, updatedAt: at });
+      if (timeOrPlaceChanged) {
+        // Tell the user about the change, and remind again at the new time.
+        x.pushedDue = false;
+        x.pushedChange = false;
+        x.changed = true;
+      }
       changed++;
     } else if (u.action === 'done' || u.action === 'drop') {
-      const f = list.find((x) => x.id === u.id && x.status === 'open');
-      if (!f) continue;
-      f.status = u.action === 'done' ? 'done' : 'dropped';
-      f.updatedAt = at;
+      const x = list.find((y) => y.id === u.id && y.status === 'open');
+      if (!x) continue;
+      x.status = u.action === 'done' ? 'done' : 'dropped';
+      x.updatedAt = at;
       changed++;
     }
   }
@@ -164,14 +202,12 @@ export function applyFollowupUpdates(followups, updates, { places, contact, now 
   return { followups: [...open, ...closed].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || num(a) - num(b)), changed };
 }
 
-/** Open follow-ups as Smith sees them with each question. */
+/** Open items as Smith sees them with each question. */
 export function describeFollowups(followups, places) {
   const open = followups.filter((f) => f.status === 'open');
   if (!open.length) return '';
-  const placeName = (id) => places.find((p) => p.id === id)?.name;
-  return `Open requests from texts:\n${open
-    .map((f) => `- [${f.id}] ${f.text}${f.from ? ` (from ${f.from})` : ''}${f.due ? `, due ${f.due}` : ''}${f.placeId && placeName(f.placeId) ? `, at ${placeName(f.placeId)}` : ''}`)
-    .join('\n')}`;
+  const from = open.find((f) => f.from)?.from;
+  return `From texts${from ? ` with ${from}` : ''} (tasks, plans and details not to miss):\n${open.map((f) => itemLine(f, places)).join('\n')}`;
 }
 
 /**
