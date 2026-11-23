@@ -718,3 +718,15 @@ test('a deleted app stops pushes; failed sends are retried next time', async () 
   assert.equal(await pushDueFollowups(store, new Date('2026-11-24T09:02:00Z'), expoPush(sent, 'DeviceNotRegistered')), 0);
   assert.equal(await store.getPushToken(), '');
 });
+
+test('diagnostics record outcomes of voice and briefing requests, without content', async () => {
+  const store = memoryStore();
+  const tts = async () => { throw new Error('AiError: 5007 text too long'); };
+  const app = createApp({ store, token: 't', tts, log: () => {} });
+  await app.handle(req('GET', '/speak?text=' + encodeURIComponent('Good morning, Josh.'), { token: 't' }));
+  const d = await (await app.handle(req('GET', '/diag'))).json();
+  assert.equal(d.length, 1);
+  assert.deepEqual([d[0].route, d[0].status, d[0].textLength, d[0].error], ['/speak', 503, 19, 'voice_unavailable']);
+  assert.match(d[0].detail, /text too long/);
+  assert.equal(JSON.stringify(d).includes('Josh'), false);
+});

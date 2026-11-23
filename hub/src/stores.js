@@ -122,6 +122,16 @@ function listStore(getList, putList) {
       await putList('places', places.map((p) => ({ id: p.id, name: p.name })));
     },
 
+    // --- diagnostics: outcome of recent requests (no content), newest last
+    async addDiag(entry) {
+      const list = await getList('diag');
+      list.push(entry);
+      await putList('diag', list.slice(-40));
+    },
+    async listDiag() {
+      return getList('diag');
+    },
+
     // --- morning briefing, one per local day
     async getBriefing(date) {
       return (await getList('briefing')).find((b) => b.date === date) ?? null;

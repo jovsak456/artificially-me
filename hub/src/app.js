@@ -98,9 +98,34 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
     }
   }
 
+  // Outcome of voice and briefing requests, kept briefly to diagnose problems. Only timings,
+  // sizes, status codes and error names: never what was said.
+  const DIAG_ROUTES = new Set(['/speak', '/briefing']);
+  async function diag(route, started, response, extra = {}) {
+    try {
+      if (response.status >= 400) {
+        const body = await response.clone().json().catch(() => ({}));
+        extra = { ...extra, error: body.error, detail: body.detail };
+      }
+      await store.addDiag({ at: new Date().toISOString(), route, status: response.status, ms: Date.now() - started, ...extra });
+    } catch {}
+  }
+
   return {
     async handle(request) {
       const url = new URL(request.url);
+      if (DIAG_ROUTES.has(url.pathname) && request.method !== 'OPTIONS') {
+        const started = Date.now();
+        const textLength = (url.searchParams.get('text') ?? '').length || undefined;
+        const response = await this.route(request, url);
+        await diag(url.pathname, started, response, textLength ? { textLength } : {});
+        return response;
+      }
+      if (request.method === 'GET' && url.pathname === '/diag') return json(200, await store.listDiag());
+      return this.route(request, url);
+    },
+
+    async route(request, url) {
       const route = `${request.method} ${url.pathname.replace(/\/+$/, '') || '/'}`;
       switch (route) {
         case 'GET /':
@@ -171,13 +196,13 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
             const audio = await tts(text, voice);
             if (!audio.ok) {
               log(`speak failed: ${audio.status}`);
-              return json(503, { error: 'voice_unavailable' });
+              return json(503, { error: 'voice_unavailable', detail: `upstream ${audio.status}` });
             }
             return new Response(audio.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400' } });
           } catch (e) {
             // e.g. the free daily allowance is used up: the phone falls back to its own voice.
             log(`speak failed: ${e?.message ?? e}`);
-            return json(503, { error: 'voice_unavailable' });
+            return json(503, { error: 'voice_unavailable', detail: String(e?.message ?? e).slice(0, 160) });
           }
         }
         case 'POST /briefing': {
