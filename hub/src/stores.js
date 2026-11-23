@@ -105,6 +105,15 @@ function listStore(getList, putList) {
       const [current = ''] = await getList('contact');
       if (name && name !== current) await putList('contact', [name]);
     },
+    // The phone's Expo push token ('' = none).
+    async getPushToken() {
+      const [t = ''] = await getList('push-token');
+      return t;
+    },
+    async setPushToken(token) {
+      const [current = ''] = await getList('push-token');
+      if (token !== current) await putList('push-token', token ? [token] : []);
+    },
     // Latest places from the phone, so follow-ups can be tied to them.
     async getPlacesSnapshot() {
       return getList('places');

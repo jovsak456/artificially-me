@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { pushToken } from './push';
 import { followupDue, followupTitle, hubEndpoint, parseFollowups, placesForSmith, type Followup, type Place, type Settings } from './core';
 
 const KEY = 'lr.followups';
@@ -29,12 +30,19 @@ export async function syncFollowups(settings: Settings, places: Place[]): Promis
   const url = hubEndpoint(settings, '/sync');
   if (!url) return null;
   try {
-    const res = await fetch(url, { method: 'POST', headers: authHeaders(settings), body: JSON.stringify({ places: placesForSmith(places) }) });
+    const token = await pushToken();
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: authHeaders(settings),
+      body: JSON.stringify({ places: placesForSmith(places), ...(token ? { pushToken: token } : {}) }),
+    });
     if (!res.ok) return null;
-    const body = (await res.json()) as { followups?: unknown; contact?: string };
+    const body = (await res.json()) as { followups?: unknown; contact?: string; push?: boolean };
     const data = { followups: parseFollowups(body.followups), contact: typeof body.contact === 'string' ? body.contact : '' };
     await AsyncStorage.setItem(KEY, JSON.stringify(data));
-    await scheduleTimed(data.followups);
+    // When the hub can push, it sends timed reminders itself (even with Smith closed);
+    // otherwise the phone schedules them locally.
+    await scheduleTimed(body.push === true ? [] : data.followups);
     return data;
   } catch {
     return null;
