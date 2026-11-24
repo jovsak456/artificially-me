@@ -127,8 +127,51 @@ function toMessages(rows) {
     .filter((m) => m.text);
 }
 
+// ---------------------------------------------------------------------------
+// Email (Apple Mail's own index, "Envelope Index", read-only)
+
+const MAIL_BACKFILL_DAYS = 3;
+const MAIL_BATCH = 100;
+
+/**
+ * SQL for new inbox mail. `domain` (e.g. "simmons.edu") keeps only mail sent to that
+ * address; empty = every account's inbox. Mail dates are Unix seconds.
+ */
+function buildMailQuery(afterRowId, sinceUnix, domain) {
+  const d = String(domain || '').trim().toLowerCase().replace(/^@/, '');
+  const toDomain = d
+    ? `AND EXISTS (SELECT 1 FROM recipients r JOIN addresses ra ON ra.ROWID = r.address WHERE r.message = m.ROWID AND lower(ra.address) LIKE ${sqlString('%@' + d)})`
+    : '';
+  return `SELECT m.ROWID AS rowid, m.date_received AS date, s.subject AS subject, a.address AS address, a.comment AS name, su.summary AS summary
+FROM messages m
+LEFT JOIN subjects s ON s.ROWID = m.subject
+LEFT JOIN addresses a ON a.ROWID = m.sender
+LEFT JOIN summaries su ON su.ROWID = m.summary
+LEFT JOIN mailboxes mb ON mb.ROWID = m.mailbox
+WHERE m.ROWID > ${Number(afterRowId) || 0}
+  AND m.deleted = 0
+  AND lower(mb.url) LIKE '%inbox%'
+  ${sinceUnix ? `AND m.date_received > ${Number(sinceUnix)}` : ''}
+  ${toDomain}
+ORDER BY m.ROWID
+LIMIT ${MAIL_BATCH};`;
+}
+
+/** Rows from the mail index → emails for the hub. */
+function toEmails(rows) {
+  return rows.map((r) => ({
+    id: `mail-${r.rowid}-${r.date}`,
+    from: String(r.name || '').trim(),
+    fromAddress: String(r.address || '').trim(),
+    subject: String(r.subject || '').trim(),
+    snippet: String(r.summary || '').trim().slice(0, 2000),
+    at: new Date(Number(r.date) * 1000).toISOString(),
+    rowid: Number(r.rowid),
+  }));
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { textFromTypedstream, messageText, appleDateToIso, handleKey, buildQuery, toMessages };
+  module.exports = { textFromTypedstream, messageText, appleDateToIso, handleKey, buildQuery, toMessages, buildMailQuery, toEmails };
 }
 
 // ---------------------------------------------------------------------------
@@ -149,61 +192,102 @@ function run(argv) {
   };
   const writeFile = (path, text) => $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
   const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
+  const denied = (msg) => /authorization denied|unable to open|not permitted|operation not permitted/i.test(msg);
+  const FDA = "Can't read it: give Full Disk Access to /usr/bin/osascript in System Settings → Privacy & Security → Full Disk Access.";
 
   const dryRun = argv.includes('--dry-run');
   const config = JSON.parse(readFile(`${dir}/config.json`) || 'null');
-  if (!config || !config.hubUrl || !config.token || !Array.isArray(config.handles) || !config.handles.length) {
-    return 'Missing or incomplete ~/.smith/config.json (run install.sh again).';
-  }
+  if (!config || !config.hubUrl || !config.token) return 'Missing or incomplete ~/.smith/config.json (run install.sh again).';
   const state = JSON.parse(readFile(`${dir}/state.json`) || '{}');
-  const db = `${home}/Library/Messages/chat.db`;
-  const firstRun = !state.lastRowId;
-  const since = firstRun ? Math.floor((Date.now() / 1000 - APPLE_EPOCH - BACKFILL_DAYS * 86400) * 1e9) : 0;
+  const saveState = () => writeFile(`${dir}/state.json`, JSON.stringify(state));
 
-  let out;
-  try {
-    out = sh(`/usr/bin/sqlite3 -readonly -json ${q(db)} ${q(buildQuery(config.handles, state.lastRowId || 0, since))}`);
-  } catch (e) {
-    const msg = String(e);
-    if (/authorization denied|unable to open|not permitted/i.test(msg)) {
-      return 'Can\'t read Messages: give Full Disk Access to /usr/bin/osascript in System Settings → Privacy & Security → Full Disk Access.';
+  /** POST a JSON body to the hub; returns the HTTP status as a string. */
+  function post(path, payload) {
+    writeFile(`${dir}/payload.json`, JSON.stringify(payload));
+    writeFile(`${dir}/headers.txt`, `Authorization: Bearer ${config.token}\nContent-Type: application/json\n`);
+    try {
+      return sh(
+        `/usr/bin/curl -sS -m 90 -o ${q(dir + '/response.json')} -w '%{http_code}' -X POST -H @${q(dir + '/headers.txt')} --data-binary @${q(dir + '/payload.json')} ${q(config.hubUrl.replace(/\/+$/, '') + path)}`,
+      ).trim();
+    } catch (e) {
+      log(`Couldn't reach the hub: ${e}`);
+      return 'unreachable';
+    } finally {
+      sh(`rm -f ${q(dir + '/headers.txt')} ${q(dir + '/payload.json')}`);
     }
-    return `sqlite3 failed: ${msg}`;
-  }
-  const rows = out.trim() ? JSON.parse(out) : [];
-  const messages = toMessages(rows);
-  const lastRowId = rows.length ? Math.max(...rows.map((r) => Number(r.rowid))) : state.lastRowId || 0;
-
-  if (dryRun) {
-    return [`${messages.length} message(s) would be sent${firstRun ? ` (first run: last ${BACKFILL_DAYS} days)` : ''}:`]
-      .concat(messages.slice(-20).map((m) => `  ${m.at} ${m.from === 'me' ? 'me  ' : 'them'}: ${m.text}`))
-      .join('\n');
-  }
-  if (!messages.length) {
-    if (lastRowId !== state.lastRowId) writeFile(`${dir}/state.json`, JSON.stringify({ lastRowId }));
-    return 'Nothing new.';
   }
 
-  const payload = JSON.stringify({ contact: config.contact || '', messages: messages.map(({ rowid, ...m }) => m) });
-  writeFile(`${dir}/payload.json`, payload);
-  writeFile(`${dir}/headers.txt`, `Authorization: Bearer ${config.token}\nContent-Type: application/json\n`);
-  let status;
-  try {
-    status = sh(
-      `/usr/bin/curl -sS -m 60 -o ${q(dir + '/response.json')} -w '%{http_code}' -X POST -H @${q(dir + '/headers.txt')} --data-binary @${q(dir + '/payload.json')} ${q(config.hubUrl.replace(/\/+$/, '') + '/messages')}`,
-    ).trim();
-  } catch (e) {
-    log(`Couldn't reach the hub: ${e}`);
-    return 'Hub unreachable; will retry next time.';
-  } finally {
-    sh(`rm -f ${q(dir + '/headers.txt')} ${q(dir + '/payload.json')}`);
+  // --- Texts with one person (Messages) ------------------------------------
+  function syncTexts() {
+    if (!Array.isArray(config.handles) || !config.handles.length) return 'Texts: not set up.';
+    const db = `${home}/Library/Messages/chat.db`;
+    const firstRun = !state.lastRowId;
+    const since = firstRun ? Math.floor((Date.now() / 1000 - APPLE_EPOCH - BACKFILL_DAYS * 86400) * 1e9) : 0;
+    let out;
+    try {
+      out = sh(`/usr/bin/sqlite3 -readonly -json ${q(db)} ${q(buildQuery(config.handles, state.lastRowId || 0, since))}`);
+    } catch (e) {
+      return denied(String(e)) ? `Texts: ${FDA}` : `Texts: sqlite3 failed: ${e}`;
+    }
+    const rows = out.trim() ? JSON.parse(out) : [];
+    const messages = toMessages(rows);
+    const lastRowId = rows.length ? Math.max(...rows.map((r) => Number(r.rowid))) : state.lastRowId || 0;
+    if (dryRun) {
+      return [`Texts: ${messages.length} would be sent${firstRun ? ` (first run: last ${BACKFILL_DAYS} days)` : ''}:`]
+        .concat(messages.slice(-10).map((m) => `  ${m.at} ${m.from === 'me' ? 'me  ' : 'them'}: ${m.text}`))
+        .join('\n');
+    }
+    if (!messages.length) {
+      state.lastRowId = lastRowId;
+      saveState();
+      return 'Texts: nothing new.';
+    }
+    const status = post('/messages', { contact: config.contact || '', messages: messages.map(({ rowid, ...m }) => m) });
+    if (status !== '200') return `Texts: hub answered ${status}; will retry.`;
+    state.lastRowId = lastRowId;
+    saveState();
+    return `Texts: sent ${messages.length}.`;
   }
-  if (status !== '200') {
-    log(`Hub answered ${status}; will retry next time.`);
-    return `Hub answered ${status}.`;
+
+  // --- Email (Apple Mail) ---------------------------------------------------
+  function syncMail() {
+    if (!config.mail) return 'Email: not set up.';
+    let index;
+    try {
+      index = sh(`ls -d ${q(home + '/Library/Mail')}/V*/MailData/'Envelope Index' 2>/dev/null | xargs -I{} stat -f '%m %N' {} 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-`).trim();
+    } catch (e) {
+      return denied(String(e)) ? `Email: ${FDA}` : 'Email: Mail app data not found.';
+    }
+    if (!index) return 'Email: Mail app data not found (is your account added to the Mail app?).';
+    const firstRun = !state.lastMailRowId;
+    const since = firstRun ? Math.floor(Date.now() / 1000 - MAIL_BACKFILL_DAYS * 86400) : 0;
+    let out;
+    try {
+      out = sh(`/usr/bin/sqlite3 -readonly -json ${q(index)} ${q(buildMailQuery(state.lastMailRowId || 0, since, config.mailDomain))}`);
+    } catch (e) {
+      return denied(String(e)) ? `Email: ${FDA}` : `Email: couldn't read the Mail index (${String(e).slice(0, 160)}).`;
+    }
+    const rows = out.trim() ? JSON.parse(out) : [];
+    const emails = toEmails(rows);
+    const lastMailRowId = rows.length ? Math.max(...rows.map((r) => Number(r.rowid))) : state.lastMailRowId || 0;
+    if (dryRun) {
+      return [`Email: ${emails.length} would be sent${firstRun ? ` (first run: last ${MAIL_BACKFILL_DAYS} days)` : ''}:`]
+        .concat(emails.slice(-10).map((e) => `  ${e.at} ${e.from || e.fromAddress}: ${e.subject}`))
+        .join('\n');
+    }
+    if (!emails.length) {
+      state.lastMailRowId = lastMailRowId;
+      saveState();
+      return 'Email: nothing new.';
+    }
+    const status = post('/email', { emails: emails.map(({ rowid, ...e }) => e) });
+    if (status !== '200') return `Email: hub answered ${status}; will retry.`;
+    state.lastMailRowId = lastMailRowId;
+    saveState();
+    return `Email: sent ${emails.length}.`;
   }
-  writeFile(`${dir}/state.json`, JSON.stringify({ lastRowId }));
-  const res = JSON.parse(readFile(`${dir}/response.json`) || '{}');
-  log(`Sent ${messages.length} message(s); ${res.followups ? res.followups.length : 0} open request(s).`);
-  return `Sent ${messages.length} message(s).`;
+
+  const result = [syncTexts(), syncMail()].join(' ');
+  if (!dryRun) log(result);
+  return result;
 }

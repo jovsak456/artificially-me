@@ -1,4 +1,4 @@
-# Beatrix follows up on texts
+# Beatrix follows up on texts (and email)
 
 Beatrix can keep track of what one person (e.g. your wife) asks you in texts, and follow up with you at the right time or place.
 
@@ -47,3 +47,7 @@ then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes 
 
 - Only 1-to-1 conversations (no group chats).
 - It's her words being analysed; worth letting her know.
+
+## Email
+
+The Mac script can also read your **Simmons email** from the Mac's Mail app (sender, subject, date and the first lines). Beatrix turns deadlines, meetings, times and places into the same "Don't miss" items, marked "· email". Newsletters and mass mail are ignored unless they contain something that clearly applies to you. Set it up with the Mac install (it asks); see `docs/MAC-SETUP.md`.

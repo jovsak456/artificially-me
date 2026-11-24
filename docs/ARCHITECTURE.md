@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-23 (briefing gives movement times in local time; renamed Smith → Beatrix, "Bee"; Serena Premium iPhone voice by default)._
+_Last updated: 2026-11-24 (email from the Mac's Mail app feeds the same "Don't miss" items as texts)._
 
 ## 1. The parts and how they connect
 
@@ -22,6 +22,7 @@ flowchart TB
   subgraph MAC["💻 Mac"]
     MS["smith-messages.js<br/>(every 5 min, launchd)"]
     CHAT[("Messages chat.db")]
+    MAIL[("Mail index<br/>(Simmons inbox)")]
   end
 
   SC["📲 iPhone Shortcuts<br/>'message from Sam' automation"]
@@ -50,6 +51,7 @@ flowchart TB
   CON --> UI
   UI --> STORE
   CHAT --> MS -- "texts (both sides)" --> HUB
+  MAIL --> MS -- "new email" --> HUB
   SC -- "her new texts" --> HUB
   HUB <--> KV
   HUB --> AI
@@ -65,7 +67,7 @@ flowchart TB
 |---|---|---|
 | Beatrix app | `phone/` | Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings |
 | Beatrix hub | `hub/` on Cloudflare Workers | Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal |
-| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact from Messages to the hub |
+| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact (Messages) and new Simmons email (Mail) to the hub; setup: `docs/MAC-SETUP.md` |
 | Shortcuts automation | iPhone Shortcuts (setup in `docs/TEXTS.md`) | Forwards her new texts to the hub instantly |
 
 ## 2. Talking to Beatrix
@@ -114,18 +116,19 @@ flowchart TD
   R & S & T & F --> A["Activity: what Beatrix did"]
 ```
 
-## 4. Texts with Sam → never miss a time or place
+## 4. Texts and email → never miss a time or place
 
 ```mermaid
 flowchart TD
   M1["Mac: Messages chat.db<br/>(hers + yours, every 5 min)"] --> IN
   M2["Shortcuts: her new text<br/>(instant)"] --> IN
+  M3["Mac: Mail inbox<br/>(Simmons, every 5 min)"] --> EM["POST /email<br/>new emails only"] --> AN
   IN["POST /messages<br/>merge, drop duplicates"] --> AN["Claude reads the conversation<br/>→ add / update / done / drop"]
   AN --> ITEMS[("Items in KV<br/>task · plan · info<br/>when · where · place · lead time")]
   ITEMS --> PN["Push now:<br/>new item · 'Changed: now 6:30'"]
   CR["Cron every 5 min"] --> DUE{"time to remind?<br/>plans: lead time before<br/>tasks: at the time"}
   ITEMS --> DUE --> PD["Push reminder"]
-  ITEMS --> SYNC["App /sync →<br/>From Sam card · + Add to calendar<br/>arrival reminders at the place"]
+  ITEMS --> SYNC["App /sync →<br/>Don't miss card · + Add to calendar<br/>arrival reminders at the place"]
   ITEMS --> CTX["Beatrix mentions them in answers<br/>and the morning briefing"]
 ```
 
@@ -186,6 +189,7 @@ flowchart LR
 | POST | `/followups/done` | App | Tick an item off |
 | POST | `/signal` | App | Leaving / arrived signals |
 | POST | `/messages` | Mac, Shortcuts | Texts in |
+| POST | `/email` | Mac | New emails in (Mail app) |
 | GET | `/memories`, POST `/memories/delete` | Hub page | Memory manager |
 | POST | `/journal/run` | Hub page | Write the journal now |
 | GET | `/signals` | Hub page | Recent movements |
@@ -200,7 +204,8 @@ All except `/`, `/health` and `/diag` need the hub passphrase.
 | Places, settings, activity, chat turns | iPhone app storage | On the phone |
 | Calendar, contacts | iPhone | Read when needed, never stored on the hub |
 | Memory (profile, notes, journal) | Cloudflare KV | Until deleted (≤5,000) |
-| Texts with Sam, items from texts | Cloudflare KV | Last 1,000 messages; open items + last 100 closed |
+| Texts with Sam, items from texts and email | Cloudflare KV | Last 1,000 messages; open items + last 100 closed |
+| Emails (sender, subject, first lines) | Cloudflare KV | Last 500 |
 | Signals, briefing, diagnostics | Cloudflare KV | Last 200 / 7 days / 40 |
 | Secrets (Claude key, passphrase) | Cloudflare dashboard | Never in code or chat |
 

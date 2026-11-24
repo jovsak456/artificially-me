@@ -113,6 +113,7 @@ const kindOf = (f) => (KINDS.has(f.kind) ? f.kind : 'task');
 function itemLine(f, places = []) {
   const placeName = f.placeId ? places.find((p) => p.id === f.placeId)?.name : '';
   const bits = [`[${f.id}] (${kindOf(f)}) ${f.text}`];
+  if (f.from) bits.push(`from ${f.from}${f.source === 'email' ? ' (email)' : ''}`);
   if (f.due) bits.push(`when ${f.due}`);
   if (f.where) bits.push(`where ${f.where}`);
   if (placeName) bits.push(`saved place ${placeName}${f.placeId ? ` (${f.placeId})` : ''}`);
@@ -149,7 +150,7 @@ const LOCAL_DUE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 /** Turn one add/update into clean item fields. */
 function fields(u, placeIds) {
   const kind = KINDS.has(u.kind) ? u.kind : 'task';
-  const minutes = Number.isInteger(u.remind_before_minutes) ? Math.min(Math.max(u.remind_before_minutes, 0), 24 * 60) : 0;
+  const minutes = Number.isInteger(u.remind_before_minutes) ? Math.min(Math.max(u.remind_before_minutes, 0), 7 * 24 * 60) : 0;
   return {
     kind,
     text: typeof u.text === 'string' ? u.text.trim().slice(0, 200) : '',
@@ -161,7 +162,7 @@ function fields(u, placeIds) {
 }
 
 /** Apply Claude's updates to the item list. Returns { followups, changed }. */
-export function applyFollowupUpdates(followups, updates, { places, contact, now }) {
+export function applyFollowupUpdates(followups, updates, { places, contact, now, source }) {
   const list = followups.map((f) => ({ ...f }));
   const placeIds = new Set(places.map((p) => p.id));
   let seq = list.reduce((m, f) => Math.max(m, Number(f.id.slice(1)) || 0), 0);
@@ -172,7 +173,8 @@ export function applyFollowupUpdates(followups, updates, { places, contact, now 
       const f = fields(u, placeIds);
       if (!f.text) continue;
       if (list.some((x) => x.status === 'open' && norm(x.text) === norm(f.text) && (x.due || '') === f.due)) continue;
-      list.push({ id: `f${++seq}`, ...f, from: contact || '', status: 'open', createdAt: at, updatedAt: at });
+      const from = typeof u.from === 'string' && u.from.trim() ? u.from.trim().slice(0, 80) : contact || '';
+      list.push({ id: `f${++seq}`, ...f, from, source: source || 'text', status: 'open', createdAt: at, updatedAt: at });
       changed++;
     } else if (u.action === 'update') {
       const x = list.find((y) => y.id === u.id && y.status === 'open');
@@ -206,8 +208,32 @@ export function applyFollowupUpdates(followups, updates, { places, contact, now 
 export function describeFollowups(followups, places) {
   const open = followups.filter((f) => f.status === 'open');
   if (!open.length) return '';
-  const from = open.find((f) => f.from)?.from;
-  return `From texts${from ? ` with ${from}` : ''} (tasks, plans and details not to miss):\n${open.map((f) => itemLine(f, places)).join('\n')}`;
+  return `Things not to miss, from texts and email (tasks, plans and details):\n${open.map((f) => itemLine(f, places)).join('\n')}`;
+}
+
+/** Store new emails and, if any arrived, let Beatrix update the items. Returns { added, changed, followups }. */
+export async function ingestEmails(anthropic, store, { emails }, now = new Date()) {
+  const { mergeEmails, buildEmailRequest } = await import('./email.js');
+  const { emails: all, added } = mergeEmails(await store.getEmails(), emails);
+  if (added.length) await store.saveEmails(all);
+  let followups = await store.getFollowups();
+  let changed = 0;
+  if (added.length && anthropic) {
+    const places = await store.getPlacesSnapshot();
+    const response = await anthropic.beta.messages.create(
+      buildEmailRequest({ emails: added, followups, places, timeZone: await store.getTimeZone(), now, describeItems: describeFollowups }),
+    );
+    if (response.stop_reason !== 'refusal') {
+      try {
+        const parsed = JSON.parse(response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+        ({ followups, changed } = applyFollowupUpdates(followups, parsed.updates, { places, contact: '', now, source: 'email' }));
+        if (changed) await store.saveFollowups(followups);
+      } catch {
+        // Unreadable answer: the emails are stored; they won't be re-read, which is acceptable.
+      }
+    }
+  }
+  return { added: added.length, changed, followups: followups.filter((f) => f.status === 'open') };
 }
 
 /**

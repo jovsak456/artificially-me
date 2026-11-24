@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <main>
 <h1>Beatrix: how it fits together</h1>
 <p>The map of Beatrix: every part, how they connect, and how each feature flows.</p>
-<p class="updated">Last updated: 2026-11-23 (briefing gives movement times in local time; renamed Smith → Beatrix, "Bee"; Serena Premium iPhone voice by default).</p>
+<p class="updated">Last updated: 2026-11-24 (email from the Mac's Mail app feeds the same "Don't miss" items as texts).</p>
 <h2><span class="n">1</span>The parts and how they connect</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
   subgraph PHONE["📱 iPhone: Beatrix app (Expo / React Native)"]
@@ -58,6 +58,7 @@ a { color: var(--accent); }
   subgraph MAC["💻 Mac"]
     MS["smith-messages.js&lt;br/&gt;(every 5 min, launchd)"]
     CHAT[("Messages chat.db")]
+    MAIL[("Mail index&lt;br/&gt;(Simmons inbox)")]
   end
 
   SC["📲 iPhone Shortcuts&lt;br/&gt;'message from Sam' automation"]
@@ -86,6 +87,7 @@ a { color: var(--accent); }
   CON --&gt; UI
   UI --&gt; STORE
   CHAT --&gt; MS -- "texts (both sides)" --&gt; HUB
+  MAIL --&gt; MS -- "new email" --&gt; HUB
   SC -- "her new texts" --&gt; HUB
   HUB &lt;--&gt; KV
   HUB --&gt; AI
@@ -95,7 +97,7 @@ a { color: var(--accent); }
   CRON --&gt; HUB
   GH -. "deploy" .-&gt; HUB
   GH -. "build / update" .-&gt; EAS -. "install / OTA" .-&gt; PHONE</pre></div>
-<div class="table"><table><thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td>Beatrix app</td><td><code>phone/</code></td><td>Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings</td></tr><tr><td>Beatrix hub</td><td><code>hub/</code> on Cloudflare Workers</td><td>Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal</td></tr><tr><td>Mac sync</td><td><code>mac/</code></td><td>Sends the 1-to-1 conversation with one contact from Messages to the hub</td></tr><tr><td>Shortcuts automation</td><td>iPhone Shortcuts (setup in <code>docs/TEXTS.md</code>)</td><td>Forwards her new texts to the hub instantly</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td>Beatrix app</td><td><code>phone/</code></td><td>Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings</td></tr><tr><td>Beatrix hub</td><td><code>hub/</code> on Cloudflare Workers</td><td>Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal</td></tr><tr><td>Mac sync</td><td><code>mac/</code></td><td>Sends the 1-to-1 conversation with one contact (Messages) and new Simmons email (Mail) to the hub; setup: <code>docs/MAC-SETUP.md</code></td></tr><tr><td>Shortcuts automation</td><td>iPhone Shortcuts (setup in <code>docs/TEXTS.md</code>)</td><td>Forwards her new texts to the hub instantly</td></tr></tbody></table></div>
 <h2><span class="n">2</span>Talking to Beatrix</h2>
 <div class="diagram"><pre class="mermaid">sequenceDiagram
   actor You
@@ -133,16 +135,17 @@ a { color: var(--accent); }
   P --&gt;|text on| T["'Text Sam?' notification →&lt;br/&gt;tap → Messages, ready to send"]
   G --&gt;|arrival| F["items from texts tied to this place&lt;br/&gt;→ notification"]
   R &amp; S &amp; T &amp; F --&gt; A["Activity: what Beatrix did"]</pre></div>
-<h2><span class="n">4</span>Texts with Sam → never miss a time or place</h2>
+<h2><span class="n">4</span>Texts and email → never miss a time or place</h2>
 <div class="diagram"><pre class="mermaid">flowchart TD
   M1["Mac: Messages chat.db&lt;br/&gt;(hers + yours, every 5 min)"] --&gt; IN
   M2["Shortcuts: her new text&lt;br/&gt;(instant)"] --&gt; IN
+  M3["Mac: Mail inbox&lt;br/&gt;(Simmons, every 5 min)"] --&gt; EM["POST /email&lt;br/&gt;new emails only"] --&gt; AN
   IN["POST /messages&lt;br/&gt;merge, drop duplicates"] --&gt; AN["Claude reads the conversation&lt;br/&gt;→ add / update / done / drop"]
   AN --&gt; ITEMS[("Items in KV&lt;br/&gt;task · plan · info&lt;br/&gt;when · where · place · lead time")]
   ITEMS --&gt; PN["Push now:&lt;br/&gt;new item · 'Changed: now 6:30'"]
   CR["Cron every 5 min"] --&gt; DUE{"time to remind?&lt;br/&gt;plans: lead time before&lt;br/&gt;tasks: at the time"}
   ITEMS --&gt; DUE --&gt; PD["Push reminder"]
-  ITEMS --&gt; SYNC["App /sync →&lt;br/&gt;From Sam card · + Add to calendar&lt;br/&gt;arrival reminders at the place"]
+  ITEMS --&gt; SYNC["App /sync →&lt;br/&gt;Don't miss card · + Add to calendar&lt;br/&gt;arrival reminders at the place"]
   ITEMS --&gt; CTX["Beatrix mentions them in answers&lt;br/&gt;and the morning briefing"]</pre></div>
 <h2><span class="n">5</span>Morning briefing</h2>
 <div class="diagram"><pre class="mermaid">sequenceDiagram
@@ -179,10 +182,10 @@ a { color: var(--accent); }
   DEV --&gt; D2["eas update → app JS on next open"]
   DEV --&gt; D3["eas build (new native module)&lt;br/&gt;→ install link"]</pre></div>
 <h2>Hub endpoints</h2>
-<div class="table"><table><thead><tr><th>Method</th><th>Path</th><th>Used by</th><th>Purpose</th></tr></thead><tbody><tr><td>POST</td><td><code>/ask</code></td><td>App</td><td>Talk to Beatrix (Claude + tools)</td></tr><tr><td>GET</td><td><code>/speak</code></td><td>App</td><td>Text → Neptune MP3</td></tr><tr><td>POST</td><td><code>/briefing</code></td><td>App</td><td>Morning briefing (cached per day)</td></tr><tr><td>POST</td><td><code>/sync</code></td><td>App</td><td>Share places + push token, get items from texts</td></tr><tr><td>POST</td><td><code>/followups/done</code></td><td>App</td><td>Tick an item off</td></tr><tr><td>POST</td><td><code>/signal</code></td><td>App</td><td>Leaving / arrived signals</td></tr><tr><td>POST</td><td><code>/messages</code></td><td>Mac, Shortcuts</td><td>Texts in</td></tr><tr><td>GET</td><td><code>/memories</code>, POST <code>/memories/delete</code></td><td>Hub page</td><td>Memory manager</td></tr><tr><td>POST</td><td><code>/journal/run</code></td><td>Hub page</td><td>Write the journal now</td></tr><tr><td>GET</td><td><code>/signals</code></td><td>Hub page</td><td>Recent movements</td></tr><tr><td>GET</td><td><code>/</code>, <code>/health</code>, <code>/diag</code></td><td>You, Claude</td><td>Hub page, status, diagnostics (no content)</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Method</th><th>Path</th><th>Used by</th><th>Purpose</th></tr></thead><tbody><tr><td>POST</td><td><code>/ask</code></td><td>App</td><td>Talk to Beatrix (Claude + tools)</td></tr><tr><td>GET</td><td><code>/speak</code></td><td>App</td><td>Text → Neptune MP3</td></tr><tr><td>POST</td><td><code>/briefing</code></td><td>App</td><td>Morning briefing (cached per day)</td></tr><tr><td>POST</td><td><code>/sync</code></td><td>App</td><td>Share places + push token, get items from texts</td></tr><tr><td>POST</td><td><code>/followups/done</code></td><td>App</td><td>Tick an item off</td></tr><tr><td>POST</td><td><code>/signal</code></td><td>App</td><td>Leaving / arrived signals</td></tr><tr><td>POST</td><td><code>/messages</code></td><td>Mac, Shortcuts</td><td>Texts in</td></tr><tr><td>POST</td><td><code>/email</code></td><td>Mac</td><td>New emails in (Mail app)</td></tr><tr><td>GET</td><td><code>/memories</code>, POST <code>/memories/delete</code></td><td>Hub page</td><td>Memory manager</td></tr><tr><td>POST</td><td><code>/journal/run</code></td><td>Hub page</td><td>Write the journal now</td></tr><tr><td>GET</td><td><code>/signals</code></td><td>Hub page</td><td>Recent movements</td></tr><tr><td>GET</td><td><code>/</code>, <code>/health</code>, <code>/diag</code></td><td>You, Claude</td><td>Hub page, status, diagnostics (no content)</td></tr></tbody></table></div>
 <p>All except <code>/</code>, <code>/health</code> and <code>/diag</code> need the hub passphrase.</p>
 <h2>Where data lives</h2>
-<div class="table"><table><thead><tr><th>Data</th><th>Where</th><th>Kept</th></tr></thead><tbody><tr><td>Places, settings, activity, chat turns</td><td>iPhone app storage</td><td>On the phone</td></tr><tr><td>Calendar, contacts</td><td>iPhone</td><td>Read when needed, never stored on the hub</td></tr><tr><td>Memory (profile, notes, journal)</td><td>Cloudflare KV</td><td>Until deleted (≤5,000)</td></tr><tr><td>Texts with Sam, items from texts</td><td>Cloudflare KV</td><td>Last 1,000 messages; open items + last 100 closed</td></tr><tr><td>Signals, briefing, diagnostics</td><td>Cloudflare KV</td><td>Last 200 / 7 days / 40</td></tr><tr><td>Secrets (Claude key, passphrase)</td><td>Cloudflare dashboard</td><td>Never in code or chat</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Data</th><th>Where</th><th>Kept</th></tr></thead><tbody><tr><td>Places, settings, activity, chat turns</td><td>iPhone app storage</td><td>On the phone</td></tr><tr><td>Calendar, contacts</td><td>iPhone</td><td>Read when needed, never stored on the hub</td></tr><tr><td>Memory (profile, notes, journal)</td><td>Cloudflare KV</td><td>Until deleted (≤5,000)</td></tr><tr><td>Texts with Sam, items from texts and email</td><td>Cloudflare KV</td><td>Last 1,000 messages; open items + last 100 closed</td></tr><tr><td>Emails (sender, subject, first lines)</td><td>Cloudflare KV</td><td>Last 500</td></tr><tr><td>Signals, briefing, diagnostics</td><td>Cloudflare KV</td><td>Last 200 / 7 days / 40</td></tr><tr><td>Secrets (Claude key, passphrase)</td><td>Cloudflare dashboard</td><td>Never in code or chat</td></tr></tbody></table></div>
 <h2>Running costs</h2>
 <div class="table"><table><thead><tr><th>What</th><th>Cost</th></tr></thead><tbody><tr><td>Cloudflare Workers, KV, crons, Workers AI voice</td><td>Free plan. The Neptune voice has a small free daily allowance; once it's used up the hub pauses the voice until midnight UTC and Beatrix uses the iPhone voice</td></tr><tr><td>Expo builds, updates, push</td><td>Free</td></tr><tr><td>Open-Meteo weather</td><td>Free</td></tr><tr><td>Claude Sonnet 5.5</td><td>Pay per use: conversations, briefing (1/day), journal (1/night), one per batch of texts, web search ≈1¢ per search</td></tr><tr><td>Apple Developer Program</td><td>$99/year</td></tr></tbody></table></div>
 </main>

@@ -97,6 +97,12 @@ function listStore(getList, putList) {
     async saveFollowups(list) {
       await putList('followups', list);
     },
+    async getEmails() {
+      return getList('emails');
+    },
+    async saveEmails(list) {
+      await putList('emails', list);
+    },
     async getContact() {
       const [name = ''] = await getList('contact');
       return name;
