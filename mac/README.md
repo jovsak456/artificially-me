@@ -1,6 +1,6 @@
 # Beatrix on your Mac: messages sync
 
-Sends your texts with one person (e.g. your wife), both hers and yours, to your Beatrix hub, so Beatrix can keep track of what she's asked and follow up with you.
+Sends your texts with one person (e.g. your wife), both hers and yours, and optionally your email from the Mail app (e.g. your Simmons inbox), to your Beatrix hub, so Beatrix can keep track of what's asked and planned and follow up with you. Step-by-step: `docs/MAC-SETUP.md`.
 
 - Reads `~/Library/Messages/chat.db` for the 1-to-1 conversation only (no group chats). Read-only: it never sends or changes messages.
 - Uses only tools built into macOS: `osascript`, `sqlite3`, `curl`.

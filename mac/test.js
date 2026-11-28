@@ -1,7 +1,7 @@
 // Tests for the parts of smith-messages.js that don't need macOS: node --test mac/
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { textFromTypedstream, messageText, appleDateToIso, handleKey, buildQuery, toMessages } = require('./smith-messages.js');
+const { textFromTypedstream, messageText, appleDateToIso, handleKey, buildQuery, toMessages, buildMailQuery, toEmails } = require('./smith-messages.js');
 
 /** Build a minimal typedstream blob like the ones in chat.db. */
 function blob(text) {
@@ -42,4 +42,15 @@ test('rows become messages for the hub', () => {
     { rowid: 3, guid: 'g3', text: null, body: null, me: 0, date: 785000070000000000 },
   ];
   assert.deepEqual(toMessages(rows).map((m) => [m.id, m.from, m.text]), [['g1', 'them', 'On my way?'], ['g2', 'me', 'Yes']]);
+});
+
+test('mail: query keeps inbox mail to the school address, rows become emails', () => {
+  const sql = buildMailQuery(7, 1795000000, '@Simmons.edu');
+  assert.match(sql, /m\.ROWID > 7/);
+  assert.match(sql, /m\.date_received > 1795000000/);
+  assert.match(sql, /LIKE '%@simmons\.edu'/);
+  assert.match(sql, /lower\(mb\.url\) LIKE '%inbox%'/);
+  assert.doesNotMatch(buildMailQuery(0, 0, ''), /recipients/);
+  const e = toEmails([{ rowid: 9, date: 1795000100, subject: 'Essay deadline', address: 'lee@simmons.edu', name: 'Professor Lee', summary: 'Submit by Friday' }]);
+  assert.deepEqual(e[0], { id: 'mail-9-1795000100', from: 'Professor Lee', fromAddress: 'lee@simmons.edu', subject: 'Essay deadline', snippet: 'Submit by Friday', at: new Date(1795000100000).toISOString(), rowid: 9 });
 });

@@ -5,7 +5,8 @@ import { describeError, parseAsk, parsePlaces, runAsk } from './smith.js';
 import { getBriefing, parseBriefing } from './briefing.js';
 import { runJournal } from './journal.js';
 import { DEFAULT_VOICE, MAX_SPEAK_TEXT, VOICES } from './voices.js';
-import { ingestMessages, parseIngest } from './messages.js';
+import { ingestEmails, ingestMessages, parseIngest } from './messages.js';
+import { parseEmailIngest } from './email.js';
 import { isPushToken, pushNewFollowups } from './push.js';
 
 const MAX_BODY = 64 * 1024;
@@ -156,6 +157,24 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
           } catch (e) {
             const d = describeError(e);
             log(`messages failed: ${d.error}: ${e?.message ?? e}`);
+            return json(d.status, { error: d.error });
+          }
+        }
+        case 'POST /email': {
+          // Emails from the Mac's Mail app.
+          if (!authorized(request)) return json(401, { error: 'unauthorized' });
+          const { body, tooLarge, invalid } = await readJson(request, 1024 * 1024);
+          if (tooLarge) return json(413, { error: 'too large' });
+          if (invalid) return json(400, { error: 'invalid JSON' });
+          const input = parseEmailIngest(body);
+          if (input.error) return json(400, { error: input.error });
+          try {
+            const result = await ingestEmails(anthropic, store, input);
+            if (result.changed) await pushNewFollowups(store, fetchImpl).catch(() => 0);
+            return json(200, result);
+          } catch (e) {
+            const d = describeError(e);
+            log(`email failed: ${d.error}: ${e?.message ?? e}`);
             return json(d.status, { error: d.error });
           }
         }

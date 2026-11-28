@@ -10,7 +10,7 @@ PLIST="$HOME/Library/LaunchAgents/com.smith.messages.plist"
 LABEL="com.smith.messages"
 
 echo "Beatrix: messages sync for your Mac"
-echo "This reads your texts with one person from the Messages app and sends them to your Beatrix hub."
+echo "This reads your texts with one person (Messages) and, if you like, your email (Mail), and sends them to your Beatrix hub."
 echo
 
 mkdir -p "$DIR"
@@ -23,12 +23,19 @@ read -r -s -p "Hub passphrase (SMITH_TOKEN; typing is hidden): " TOKEN
 echo
 read -r -p "Her name, as Beatrix should say it (e.g. Sam): " CONTACT
 read -r -p "Her phone number(s) and/or Apple ID email, comma-separated: " HANDLES
+read -r -p "Also send your email from the Mail app? (y/n) [y]: " MAIL
+MAIL="${MAIL:-y}"
+MAILDOMAIN=""
+if [[ "$MAIL" =~ ^[Yy] ]]; then
+  read -r -p "Only mail sent to this domain (your school address) [simmons.edu]: " MAILDOMAIN
+  MAILDOMAIN="${MAILDOMAIN:-simmons.edu}"
+fi
 
-/usr/bin/osascript -l JavaScript - "$HUB" "$TOKEN" "$CONTACT" "$HANDLES" "$DIR/config.json" <<'JXA'
+/usr/bin/osascript -l JavaScript - "$HUB" "$TOKEN" "$CONTACT" "$HANDLES" "$MAIL" "$MAILDOMAIN" "$DIR/config.json" <<'JXA'
 function run(argv) {
   ObjC.import('Foundation');
-  const [hubUrl, token, contact, handles, path] = argv;
-  const config = { hubUrl, token, contact, handles: handles.split(',').map((h) => h.trim()).filter(Boolean) };
+  const [hubUrl, token, contact, handles, mail, mailDomain, path] = argv;
+  const config = { hubUrl, token, contact, handles: handles.split(',').map((h) => h.trim()).filter(Boolean), mail: /^y/i.test(mail), mailDomain };
   $(JSON.stringify(config, null, 2)).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
   return '';
 }

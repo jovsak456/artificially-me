@@ -34,7 +34,7 @@ export function Followups({
   const sorted = [...followups].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   return (
     <View style={styles.card}>
-      <Text style={styles.h2}>{contact ? `From ${contact}` : 'From your texts'}</Text>
+      <Text style={styles.h2}>Don't miss</Text>
       {sorted.map((f) => {
         const where = [f.where, f.placeId && placeName(f.placeId) && placeName(f.placeId) !== f.where ? placeName(f.placeId) : '']
           .filter(Boolean)
@@ -49,6 +49,7 @@ export function Followups({
                 <Text style={styles.kind}>{KIND_LABEL[f.kind]} · </Text>
                 {f.text}
               </Text>
+              {f.from ? <Text style={styles.from}>from {f.from}{f.source === 'email' ? ' · email' : ' · texts'}</Text> : null}
               {f.due ? <Text style={styles.detail}>🕒 {timeText(f.due)}</Text> : null}
               {where ? <Text style={styles.detail}>📍 {where}</Text> : null}
               {f.kind === 'plan' && f.due ? (
@@ -77,6 +78,7 @@ const styles = StyleSheet.create({
   text: { fontSize: 15, color: '#101828' },
   kind: { color: '#667085', fontWeight: '600' },
   detail: { fontSize: 14, color: '#344054', marginTop: 3 },
+  from: { fontSize: 13, color: '#667085', marginTop: 2 },
   muted: { color: '#667085', fontSize: 13, marginTop: 4 },
   link: { color: '#1570EF', fontSize: 14, marginTop: 4 },
 });

@@ -782,6 +782,8 @@ export interface Followup {
   where: string;
   /** Minutes before `due` to remind (plans). */
   remindBefore: number;
+  /** Where it came from: texts or email. */
+  source: 'text' | 'email';
 }
 
 /** Keep only well-formed follow-ups from the hub. */
@@ -799,7 +801,8 @@ export function parseFollowups(raw: unknown): Followup[] {
       due: str(f.due),
       placeId: str(f.placeId),
       where: str(f.where).slice(0, 200),
-      remindBefore: Number.isFinite(f.remindBefore) && f.remindBefore > 0 ? Math.min(f.remindBefore, 1440) : 0,
+      remindBefore: Number.isFinite(f.remindBefore) && f.remindBefore > 0 ? Math.min(f.remindBefore, 10080) : 0,
+      source: f.source === 'email' ? 'email' : 'text',
     }));
 }
 

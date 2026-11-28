@@ -615,7 +615,7 @@ test('texts flow: ingest asks Claude, the phone syncs items, Smith sees and comp
     }
     const last = params.messages.at(-1);
     if (typeof last.content === 'string') {
-      assert.match(last.content, /From texts with Sam \(tasks, plans and details not to miss\):\n- \[f1\] \(task\) Pick up milk, saved place Shop \(shop\)/);
+      assert.match(last.content, /Things not to miss, from texts and email \(tasks, plans and details\):\n- \[f1\] \(task\) Pick up milk, from Sam, saved place Shop \(shop\)/);
       return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('d', 'complete_followup', { followup_id: 'f1', status: 'done' })] };
     }
     assert.equal(last.content[0].content, 'Marked "Pick up milk" as done.');
@@ -754,4 +754,47 @@ test('briefing gives movement times in the user\'s local time, not UTC', () => {
   const c = r.messages[0].content;
   assert.match(c, /Sun, Nov 22, 10:02 PM: arrived at Home/);
   assert.doesNotMatch(c, /T04:02/);
+});
+
+// --- email ------------------------------------------------------------------
+
+import { parseEmailIngest, mergeEmails, EMAIL_SCHEMA } from './src/email.js';
+
+test('emails from the Mac: new ones are read once, deadlines and meetings become items with the sender', async () => {
+  const store = memoryStore();
+  await store.setTimeZone('America/Chicago');
+  const sent = [];
+  const claude = fakeClaude((params) => {
+    assert.deepEqual(params.output_config.format.schema, EMAIL_SCHEMA);
+    const c = params.messages[0].content;
+    assert.match(c, /From: Professor Lee <lee@simmons\.edu>\nSubject: Essay deadline/);
+    assert.doesNotMatch(c, /Old newsletter/); // already seen before
+    return textReply(JSON.stringify({ updates: [
+      { action: 'add', id: '', kind: 'task', text: 'Submit the essay', when: '2026-11-28T17:00', where: '', place_id: '', remind_before_minutes: 1440, from: 'Professor Lee' },
+    ] }));
+  });
+  await store.saveEmails([{ id: 'old', from: 'News', subject: 'Old newsletter', snippet: '', at: '2026-11-20T00:00:00.000Z' }]);
+  await store.setPushToken(TOKEN);
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: expoPush(sent) });
+  const body = { emails: [
+    { id: 'old', from: 'News', subject: 'Old newsletter', snippet: '', at: '2026-11-20T00:00:00Z' },
+    { id: 'm1', from: 'Professor Lee', fromAddress: 'lee@simmons.edu', subject: 'Essay deadline', snippet: 'Please submit by Friday 5pm.', at: '2026-11-24T15:00:00Z' },
+  ] };
+  const r = await (await app.handle(req('POST', '/email', { token: 't', body }))).json();
+  assert.deepEqual([r.added, r.changed], [1, 1]);
+  const item = (await store.getFollowups())[0];
+  assert.deepEqual([item.text, item.from, item.source, item.due, item.remindBefore], ['Submit the essay', 'Professor Lee', 'email', '2026-11-28T17:00', 1440]);
+  assert.deepEqual([sent[0].title, sent[0].body], ['Professor Lee asked', 'Submit the essay · Sat 5:00 PM']);
+  // Sending the same batch again costs nothing.
+  assert.equal((await (await app.handle(req('POST', '/email', { token: 't', body }))).json()).added, 0);
+  assert.equal(claude.calls.length, 1);
+  assert.equal((await app.handle(req('POST', '/email', { body }))).status, 401);
+});
+
+test('email input is checked and trimmed', () => {
+  const p = parseEmailIngest({ emails: [{ id: 'a', subject: 'x'.repeat(400), snippet: 'y' }, { subject: 'no id' }] });
+  assert.equal(p.emails.length, 1);
+  assert.equal(p.emails[0].subject.length, 300);
+  assert.ok(parseEmailIngest({}).error);
+  assert.equal(mergeEmails([], [{ id: 'a', at: 'x' }, { id: 'a', at: 'x' }]).added.length, 1);
 });
