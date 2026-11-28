@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-24 (email from the Mac's Mail app feeds the same "Don't miss" items as texts)._
+_Last updated: 2026-11-28 (the hub serves the Mac installer, because the GitHub repo is now private)._
 
 ## 1. The parts and how they connect
 
@@ -194,8 +194,9 @@ flowchart LR
 | POST | `/journal/run` | Hub page | Write the journal now |
 | GET | `/signals` | Hub page | Recent movements |
 | GET | `/`, `/health`, `/diag` | You, Claude | Hub page, status, diagnostics (no content) |
+| GET | `/mac/install.sh`, `/mac/smith-messages.js` | Mac setup | The Mac installer and script (no secrets; served by the hub since the repo is private) |
 
-All except `/`, `/health` and `/diag` need the hub passphrase.
+All except `/`, `/health`, `/diag` and `/mac/…` need the hub passphrase.
 
 ## Where data lives
 

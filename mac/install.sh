@@ -1,11 +1,11 @@
 #!/bin/bash
 # Beatrix: install the Mac messages sync. Run in Terminal:
-#   bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
+#   bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
 # Safe to run again to change settings. Remove with: bash ~/.smith/uninstall.sh
 set -euo pipefail
 
 DIR="$HOME/.smith"
-RAW="https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac"
+RAW="https://smith-hub.smith-hub.workers.dev/mac"
 PLIST="$HOME/Library/LaunchAgents/com.smith.messages.plist"
 LABEL="com.smith.messages"
 

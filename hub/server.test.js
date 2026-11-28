@@ -798,3 +798,12 @@ test('email input is checked and trimmed', () => {
   assert.ok(parseEmailIngest({}).error);
   assert.equal(mergeEmails([], [{ id: 'a', at: 'x' }, { id: 'a', at: 'x' }]).added.length, 1);
 });
+
+test('the hub serves the Mac installer and script, nothing else under /mac/', async () => {
+  const app = createApp({ store: memoryStore(), token: 't', log: () => {} });
+  const sh = await app.handle(req('GET', '/mac/install.sh'));
+  assert.equal(sh.status, 200);
+  assert.match(await sh.text(), /RAW="https:\/\/smith-hub\.smith-hub\.workers\.dev\/mac"/);
+  assert.match(await (await app.handle(req('GET', '/mac/smith-messages.js'))).text(), /function syncMail/);
+  assert.equal((await app.handle(req('GET', '/mac/config.json'))).status, 404);
+});

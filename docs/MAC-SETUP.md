@@ -8,7 +8,7 @@ Easiest: open this Claude chat on the Mac (claude.ai/code) and say "I'm at my Ma
 2. **Mail:** open the Mail app and check your Simmons inbox is there. If not: Mail → Settings → Accounts → **+** → Microsoft Exchange, and sign in with your Simmons address.
 3. **Install** (Terminal):
    ```bash
-   bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
+   bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
    ```
    Answer: hub address (press Enter), hub passphrase, her name, her phone number(s), `y` for email, and your email domain (press Enter for simmons.edu).
 4. **Allow access** (you must do this yourself): System Settings → Privacy & Security → **Full Disk Access** → **+** → press **Cmd+Shift+G**, type `/usr/bin/osascript`, **Open**, switch it on.

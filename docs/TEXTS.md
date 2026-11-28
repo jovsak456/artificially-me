@@ -38,7 +38,7 @@ Test: ask her to text you something like "can you pick up bread?". Within a minu
 See [`mac/README.md`](../mac/README.md). In short, in Terminal on the Mac:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
+bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
 ```
 
 then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes while the Mac is awake.

@@ -11,7 +11,7 @@ Sends your texts with one person (e.g. your wife), both hers and yours, and opti
 1. Open the Messages app on the Mac and check your conversation with her is there. If it isn't, turn on **Messages → Settings → iMessage → Enable Messages in iCloud**.
 2. Open **Terminal** and paste:
    ```bash
-   bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
+   bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
    ```
    It asks for the hub address, your hub passphrase, her name, and her phone number(s) / Apple ID email.
 3. Give **Full Disk Access** to `/usr/bin/osascript`: **System Settings → Privacy & Security → Full Disk Access → +**, press **Cmd+Shift+G**, type `/usr/bin/osascript`, **Open**, switch it on. (Apple protects the Messages database, so this step can only be done by you.)
