@@ -15,6 +15,7 @@ echo
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"
+trap 'echo; echo "Setup stopped at line $LINENO. Copy the message above and send it to Claude."' ERR
 curl -fsSL "$RAW/smith-messages.js" -o "$DIR/smith-messages.js"
 
 read -r -p "Hub address [https://smith-hub.smith-hub.workers.dev]: " HUB
@@ -42,6 +43,7 @@ function run(argv) {
 JXA
 chmod 600 "$DIR/config.json"
 
+mkdir -p "$(dirname "$PLIST")"
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
