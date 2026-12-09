@@ -15,23 +15,36 @@ echo
 
 mkdir -p "$DIR"
 chmod 700 "$DIR"
+rm -f "$DIR/state.json"  # start over: re-send recent texts/email (the hub ignores duplicates)
 trap 'echo; echo "Setup stopped at line $LINENO. Copy the message above and send it to Claude."' ERR
 curl -fsSL "$RAW/smith-messages.js" -o "$DIR/smith-messages.js"
 
 # Build a small app, "Beatrix Sync", that runs the script. Full Disk Access is granted to
 # this app only (not to osascript, which would open the door for every script on the Mac).
+# The app is a fixed launcher for ~/.smith/smith-messages.js, so updating the script later
+# doesn't change the app and doesn't need the permission granted again.
 APPDIR="$HOME/Applications"
 APP="$APPDIR/Beatrix Sync.app"
+LAUNCHER_VERSION=2
 mkdir -p "$APPDIR"
 REBUILT=0
-if [ ! -d "$APP" ] || ! cmp -s "$DIR/smith-messages.js" "$DIR/.built.js"; then
+if [ ! -d "$APP" ] || [ "$(cat "$DIR/.launcher-version" 2>/dev/null)" != "$LAUNCHER_VERSION" ]; then
   rm -rf "$APP"
-  /usr/bin/osacompile -l JavaScript -o "$APP" "$DIR/smith-messages.js"
+  cat > "$DIR/launcher.js" <<'LAUNCHER'
+function run() {
+  ObjC.import('Foundation');
+  const app = Application.currentApplication();
+  app.includeStandardAdditions = true;
+  const home = ObjC.unwrap($.NSHomeDirectory());
+  return app.doShellScript(`/usr/bin/osascript -l JavaScript '${home}/.smith/smith-messages.js'`);
+}
+LAUNCHER
+  /usr/bin/osacompile -l JavaScript -o "$APP" "$DIR/launcher.js"
   /usr/bin/plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
   /usr/bin/plutil -replace CFBundleIdentifier -string "com.artificiallyme.beatrix-sync" "$APP/Contents/Info.plist"
   /usr/bin/plutil -replace CFBundleName -string "Beatrix Sync" "$APP/Contents/Info.plist"
   /usr/bin/codesign --force --deep --sign - "$APP" 2>/dev/null
-  cp "$DIR/smith-messages.js" "$DIR/.built.js"
+  echo "$LAUNCHER_VERSION" > "$DIR/.launcher-version"
   REBUILT=1
 fi
 

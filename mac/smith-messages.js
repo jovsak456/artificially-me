@@ -222,6 +222,41 @@ function run(argv) {
     }
   }
 
+  /** Run a read-only query; [] on any error. */
+  const query = (db, sql) => {
+    try {
+      const out = sh(`/usr/bin/sqlite3 -readonly -json ${q(db)} ${q(sql)}`);
+      return out.trim() ? JSON.parse(out) : [];
+    } catch {
+      return [];
+    }
+  };
+  const mask = (h) => (String(h).includes('@') ? String(h).replace(/^(.).*(@.*)$/, '$1…$2') : '…' + String(h).replace(/\D/g, '').slice(-4));
+
+  // When nothing matches on a first run, explain why (stays in the local log only).
+  function diagnoseTexts(db) {
+    const total = query(db, 'SELECT count(*) AS n FROM message')[0]?.n ?? 0;
+    const recent = query(db, `SELECT count(*) AS n FROM message WHERE date > ${Math.floor((Date.now() / 1000 - APPLE_EPOCH - BACKFILL_DAYS * 86400) * 1e9)}`)[0]?.n ?? 0;
+    const wanted = config.handles.map(handleKey);
+    const last4 = wanted.filter((k) => !k.includes('@')).map((k) => k.slice(-4));
+    const handles = query(db, 'SELECT DISTINCT id FROM handle').map((r) => r.id);
+    const exact = handles.filter((h) => wanted.includes(handleKey(h)));
+    const similar = handles.filter((h) => !exact.includes(h) && last4.some((d) => String(h).replace(/\D/g, '').endsWith(d)));
+    const allTime = exact.length
+      ? query(db, buildQuery(config.handles, 0, 0).replace(/LIMIT \d+;$/, 'LIMIT 1000;')).length
+      : 0;
+    return `[Check: Messages on this Mac has ${total} messages (${recent} in the last ${BACKFILL_DAYS} days). Her number/email ${exact.length ? `found (${exact.map(mask).join(', ')}), ${allTime} one-to-one messages with her in total` : 'NOT found'}${similar.length ? `; similar: ${similar.map(mask).join(', ')}` : ''}. If recent is 0, turn on Messages in iCloud; if not found, check the number in ~/.smith/config.json.]`;
+  }
+  function diagnoseMail(index) {
+    const since = Math.floor(Date.now() / 1000 - MAIL_BACKFILL_DAYS * 86400);
+    const inbox = query(index, `SELECT count(*) AS n FROM messages m JOIN mailboxes mb ON mb.ROWID = m.mailbox WHERE lower(mb.url) LIKE '%inbox%' AND m.date_received > ${since}`)[0]?.n;
+    const any = query(index, `SELECT count(*) AS n FROM messages m WHERE m.date_received > ${since}`)[0]?.n;
+    const domains = query(index, `SELECT lower(substr(a.address, instr(a.address, '@') + 1)) AS d, count(*) AS n FROM recipients r JOIN addresses a ON a.ROWID = r.address JOIN messages m ON m.ROWID = r.message WHERE m.date_received > ${since} GROUP BY d ORDER BY n DESC LIMIT 5`)
+      .map((r) => `${r.d} (${r.n})`).join(', ');
+    const boxes = query(index, `SELECT DISTINCT substr(url, 1, instr(url, '://') + 2) AS scheme FROM mailboxes`).map((r) => r.scheme).join(' ');
+    return `[Check: ${any ?? '?'} emails in the Mail index in the last ${MAIL_BACKFILL_DAYS} days, ${inbox ?? '?'} in an inbox; sent to: ${domains || 'none'}; account types: ${boxes || '?'}. Looking for mail to ${config.mailDomain || 'any address'}.]`;
+  }
+
   // --- Texts with one person (Messages) ------------------------------------
   function syncTexts() {
     if (!Array.isArray(config.handles) || !config.handles.length) return 'Texts: not set up.';
@@ -245,7 +280,7 @@ function run(argv) {
     if (!messages.length) {
       state.lastRowId = lastRowId;
       saveState();
-      return 'Texts: nothing new.';
+      return firstRun ? `Texts: none found for the last ${BACKFILL_DAYS} days. ${diagnoseTexts(db)}` : 'Texts: nothing new.';
     }
     const status = post('/messages', { contact: config.contact || '', messages: messages.map(({ rowid, ...m }) => m) });
     if (status !== '200') return `Texts: hub answered ${status}; will retry.`;
@@ -283,7 +318,7 @@ function run(argv) {
     if (!emails.length) {
       state.lastMailRowId = lastMailRowId;
       saveState();
-      return 'Email: nothing new.';
+      return firstRun ? `Email: none found for the last ${MAIL_BACKFILL_DAYS} days. ${diagnoseMail(index)}` : 'Email: nothing new.';
     }
     const status = post('/email', { emails: emails.map(({ rowid, ...e }) => e) });
     if (status !== '200') return `Email: hub answered ${status}; will retry.`;

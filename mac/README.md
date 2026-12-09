@@ -3,7 +3,7 @@
 Sends your texts with one person (e.g. your wife), both hers and yours, and optionally your email from the Mail app (e.g. your Simmons inbox), to your Beatrix hub, so Beatrix can keep track of what's asked and planned and follow up with you. Step-by-step: `docs/MAC-SETUP.md`.
 
 - Reads `~/Library/Messages/chat.db` for the 1-to-1 conversation only (no group chats). Read-only: it never sends or changes messages.
-- Uses only tools built into macOS (`osacompile`, `sqlite3`, `curl`). The installer compiles the script into a small background app, **Beatrix Sync**, so Full Disk Access can be limited to it.
+- Uses only tools built into macOS (`osacompile`, `sqlite3`, `curl`). The installer builds a small background launcher app, **Beatrix Sync**, that runs `~/.smith/smith-messages.js`, so Full Disk Access can be limited to it and script updates don't need the permission granted again.
 - First run sends the last 14 days; after that only new messages. Runs every 5 minutes while the Mac is awake and catches up after sleep.
 
 ## Install
