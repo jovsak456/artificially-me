@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <main>
 <h1>Beatrix: how it fits together</h1>
 <p>The map of Beatrix: every part, how they connect, and how each feature flows.</p>
-<p class="updated">Last updated: 2026-12-09 (Mac sync runs as its own Beatrix Sync app, so Full Disk Access isn't given to osascript).</p>
+<p class="updated">Last updated: 2026-12-09 (Mac sync: launcher app, local self-check; email is opt-in and filtered by your work or school domain).</p>
 <h2><span class="n">1</span>The parts and how they connect</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
   subgraph PHONE["📱 iPhone: Beatrix app (Expo / React Native)"]
@@ -58,7 +58,7 @@ a { color: var(--accent); }
   subgraph MAC["💻 Mac"]
     MS["Beatrix Sync app&lt;br/&gt;(smith-messages.js, every 5 min, launchd;&lt;br/&gt;Full Disk Access for this app only)"]
     CHAT[("Messages chat.db")]
-    MAIL[("Mail index&lt;br/&gt;(Simmons inbox)")]
+    MAIL[("Mail index&lt;br/&gt;(work inbox)")]
   end
 
   SC["📲 iPhone Shortcuts&lt;br/&gt;'message from Sam' automation"]
@@ -97,7 +97,7 @@ a { color: var(--accent); }
   CRON --&gt; HUB
   GH -. "deploy" .-&gt; HUB
   GH -. "build / update" .-&gt; EAS -. "install / OTA" .-&gt; PHONE</pre></div>
-<div class="table"><table><thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td>Beatrix app</td><td><code>phone/</code></td><td>Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings</td></tr><tr><td>Beatrix hub</td><td><code>hub/</code> on Cloudflare Workers</td><td>Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal</td></tr><tr><td>Mac sync</td><td><code>mac/</code></td><td>Sends the 1-to-1 conversation with one contact (Messages) and new Simmons email (Mail) to the hub; setup: <code>docs/MAC-SETUP.md</code></td></tr><tr><td>Shortcuts automation</td><td>iPhone Shortcuts (setup in <code>docs/TEXTS.md</code>)</td><td>Forwards her new texts to the hub instantly</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>Part</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td>Beatrix app</td><td><code>phone/</code></td><td>Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings</td></tr><tr><td>Beatrix hub</td><td><code>hub/</code> on Cloudflare Workers</td><td>Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal</td></tr><tr><td>Mac sync</td><td><code>mac/</code></td><td>Sends the 1-to-1 conversation with one contact (Messages) and new work email (Mail) to the hub; setup: <code>docs/MAC-SETUP.md</code></td></tr><tr><td>Shortcuts automation</td><td>iPhone Shortcuts (setup in <code>docs/TEXTS.md</code>)</td><td>Forwards her new texts to the hub instantly</td></tr></tbody></table></div>
 <h2><span class="n">2</span>Talking to Beatrix</h2>
 <div class="diagram"><pre class="mermaid">sequenceDiagram
   actor You
@@ -139,7 +139,7 @@ a { color: var(--accent); }
 <div class="diagram"><pre class="mermaid">flowchart TD
   M1["Mac: Messages chat.db&lt;br/&gt;(hers + yours, every 5 min)"] --&gt; IN
   M2["Shortcuts: her new text&lt;br/&gt;(instant)"] --&gt; IN
-  M3["Mac: Mail inbox&lt;br/&gt;(Simmons, every 5 min)"] --&gt; EM["POST /email&lt;br/&gt;new emails only"] --&gt; AN
+  M3["Mac: Mail inbox&lt;br/&gt;(every 5 min)"] --&gt; EM["POST /email&lt;br/&gt;new emails only"] --&gt; AN
   IN["POST /messages&lt;br/&gt;merge, drop duplicates"] --&gt; AN["Claude reads the conversation&lt;br/&gt;→ add / update / done / drop"]
   AN --&gt; ITEMS[("Items in KV&lt;br/&gt;task · plan · info&lt;br/&gt;when · where · place · lead time")]
   ITEMS --&gt; PN["Push now:&lt;br/&gt;new item · 'Changed: now 6:30'"]

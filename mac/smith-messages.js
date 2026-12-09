@@ -138,7 +138,7 @@ const MAIL_BATCH = 100;
  * address; empty = every account's inbox. Mail dates are Unix seconds.
  */
 function buildMailQuery(afterRowId, sinceUnix, domain) {
-  const d = String(domain || '').trim().toLowerCase().replace(/^@/, '');
+  const d = String(domain || '').trim().toLowerCase().replace(/^.*@/, ''); // accept a full address too
   const toDomain = d
     ? `AND EXISTS (SELECT 1 FROM recipients r JOIN addresses ra ON ra.ROWID = r.address WHERE r.message = m.ROWID AND lower(ra.address) LIKE ${sqlString('%@' + d)})`
     : '';

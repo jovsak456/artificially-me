@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-12-09 (Mac sync runs as its own Beatrix Sync app, so Full Disk Access isn't given to osascript)._
+_Last updated: 2026-12-09 (Mac sync: launcher app, local self-check; email is opt-in and filtered by your work or school domain)._
 
 ## 1. The parts and how they connect
 
@@ -22,7 +22,7 @@ flowchart TB
   subgraph MAC["💻 Mac"]
     MS["Beatrix Sync app<br/>(smith-messages.js, every 5 min, launchd;<br/>Full Disk Access for this app only)"]
     CHAT[("Messages chat.db")]
-    MAIL[("Mail index<br/>(Simmons inbox)")]
+    MAIL[("Mail index<br/>(work inbox)")]
   end
 
   SC["📲 iPhone Shortcuts<br/>'message from Sam' automation"]
@@ -67,7 +67,7 @@ flowchart TB
 |---|---|---|
 | Beatrix app | `phone/` | Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings |
 | Beatrix hub | `hub/` on Cloudflare Workers | Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal |
-| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact (Messages) and new Simmons email (Mail) to the hub; setup: `docs/MAC-SETUP.md` |
+| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact (Messages) and new work email (Mail) to the hub; setup: `docs/MAC-SETUP.md` |
 | Shortcuts automation | iPhone Shortcuts (setup in `docs/TEXTS.md`) | Forwards her new texts to the hub instantly |
 
 ## 2. Talking to Beatrix
@@ -122,7 +122,7 @@ flowchart TD
 flowchart TD
   M1["Mac: Messages chat.db<br/>(hers + yours, every 5 min)"] --> IN
   M2["Shortcuts: her new text<br/>(instant)"] --> IN
-  M3["Mac: Mail inbox<br/>(Simmons, every 5 min)"] --> EM["POST /email<br/>new emails only"] --> AN
+  M3["Mac: Mail inbox<br/>(every 5 min)"] --> EM["POST /email<br/>new emails only"] --> AN
   IN["POST /messages<br/>merge, drop duplicates"] --> AN["Claude reads the conversation<br/>→ add / update / done / drop"]
   AN --> ITEMS[("Items in KV<br/>task · plan · info<br/>when · where · place · lead time")]
   ITEMS --> PN["Push now:<br/>new item · 'Changed: now 6:30'"]

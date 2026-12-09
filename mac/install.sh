@@ -54,12 +54,13 @@ read -r -s -p "Hub passphrase (SMITH_TOKEN; typing is hidden): " TOKEN
 echo
 read -r -p "Her name, as Beatrix should say it (e.g. Sam): " CONTACT
 read -r -p "Her phone number, e.g. 555 123 4567 (if she also texts from an email, add it after a comma): " HANDLES
-read -r -p "Also send your email from the Mail app? (y/n) [y]: " MAIL
-MAIL="${MAIL:-y}"
+echo "Email: sender, subject and first lines of inbox mail go to your hub and Claude. If it is work email, check your employer allows this."
+read -r -p "Also send your email from the Mail app? (y/n) [n]: " MAIL
+MAIL="${MAIL:-n}"
 MAILDOMAIN=""
 if [[ "$MAIL" =~ ^[Yy] ]]; then
-  read -r -p "Only mail sent to this domain (your school address) [simmons.edu]: " MAILDOMAIN
-  MAILDOMAIN="${MAILDOMAIN:-simmons.edu}"
+  read -r -p "Only mail sent to this domain, the part after @ (e.g. company.com), or Enter for all mail: " MAILDOMAIN
+  MAILDOMAIN="${MAILDOMAIN#*@}"
 fi
 
 /usr/bin/osascript -l JavaScript - "$HUB" "$TOKEN" "$CONTACT" "$HANDLES" "$MAIL" "$MAILDOMAIN" "$DIR/config.json" <<'JXA'

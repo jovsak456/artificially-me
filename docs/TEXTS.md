@@ -50,4 +50,4 @@ then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes 
 
 ## Email
 
-The Mac script can also read your **Simmons email** from the Mac's Mail app (sender, subject, date and the first lines). Beatrix turns deadlines, meetings, times and places into the same "Don't miss" items, marked "· email". Newsletters and mass mail are ignored unless they contain something that clearly applies to you. Set it up with the Mac install (it asks); see `docs/MAC-SETUP.md`.
+The Mac script can also read your **work email** from the Mac's Mail app (sender, subject, date and the first lines). Beatrix turns deadlines, meetings, times and places into the same "Don't miss" items, marked "· email". Newsletters and mass mail are ignored unless they contain something that clearly applies to you. Set it up with the Mac install (it asks); see `docs/MAC-SETUP.md`.
