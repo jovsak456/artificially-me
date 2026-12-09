@@ -429,3 +429,9 @@ test("Beatrix's voice: Serena Premium if downloaded, else the best British femal
   assert.equal(pickBeatrixVoice([]), '');
   assert.equal(DEFAULT_SETTINGS.cloudVoice, ''); // iPhone voice by default
 });
+
+test('quick-capture notes keep their source', () => {
+  const [n] = parseFollowups([{ id: 'f1', kind: 'task', text: 'Budget for Lee', from: 'Lee', source: 'note' }]);
+  assert.equal(n.source, 'note');
+  assert.equal(parseFollowups([{ id: 'f2', kind: 'task', text: 'x', source: 'weird' }])[0].source, 'text');
+});

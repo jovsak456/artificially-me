@@ -124,8 +124,8 @@ test('ask sends Sonnet 5.5 the question with history, time and fallbacks, and re
   assert.equal(p.thinking, undefined);
   assert.equal('temperature' in p, false);
   assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Beatrix app\)\.\n\nReminders are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
-  assert.deepEqual(p.tools.filter((t) => !t.type).map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_place_at', 'set_place_text', 'complete_followup', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
+  assert.match(p.messages[2].content, /^<context>\nIt is now Saturday, November 21, 7:42 PM for the user\.\n\nCalendar: not shared \(the user can allow calendar access in the Beatrix app\)\.\n\nPlace reminders \(Tracking\) are switched off in the app\.\nNo saved places yet\.\n<\/context>\n\nShould I go for a walk\?$/);
+  assert.deepEqual(p.tools.filter((t) => !t.type).map((t) => t.name), ['set_place_task', 'clear_place_task', 'add_place_here', 'add_place_at', 'set_place_text', 'add_reminder', 'complete_followup', 'add_calendar_event', 'remember', 'forget', 'recall', 'set_place_active']);
   // Prompt + core profile are cached; nothing per-question in the system blocks.
   assert.equal(p.system.length, 2);
   assert.deepEqual(p.system[1].cache_control, { type: 'ephemeral' });
@@ -797,4 +797,44 @@ test('email input is checked and trimmed', () => {
   assert.equal(p.emails[0].subject.length, 300);
   assert.ok(parseEmailIngest({}).error);
   assert.equal(mergeEmails([], [{ id: 'a', at: 'x' }, { id: 'a', at: 'x' }]).added.length, 1);
+});
+
+test('the hub serves the Mac installer and script, nothing else under /mac/', async () => {
+  const app = createApp({ store: memoryStore(), token: 't', log: () => {} });
+  const sh = await app.handle(req('GET', '/mac/install.sh'));
+  assert.equal(sh.status, 200);
+  assert.match(await sh.text(), /RAW="https:\/\/smith-hub\.smith-hub\.workers\.dev\/mac"/);
+  assert.match(await (await app.handle(req('GET', '/mac/smith-messages.js'))).text(), /function syncMail/);
+  assert.equal((await app.handle(req('GET', '/mac/config.json'))).status, 404);
+});
+
+// --- quick capture ----------------------------------------------------------
+
+test('quick capture: "Bee, note…" becomes a don\'t-miss item with time and who, reminded later but not pushed now', async () => {
+  const store = memoryStore();
+  await store.setTimeZone('America/Chicago');
+  await store.setPushToken(TOKEN);
+  const sent = [];
+  const claude = fakeClaude((params) => {
+    const last = params.messages.at(-1);
+    if (typeof last.content === 'string') {
+      return { model: MODEL, stop_reason: 'tool_use', content: [toolUse('n1', 'add_reminder', {
+        kind: 'task', text: 'Budget breakdown for Lee', when: '2026-12-11T17:00', where: '', from: 'Lee', remind_before_minutes: 1440,
+      })] };
+    }
+    assert.equal(last.content[0].content, 'Added f1: Budget breakdown for Lee, 2026-12-11T17:00.');
+    return textReply('Noted: budget breakdown for Lee, Friday at five.');
+  });
+  const app = createApp({ store, token: 't', anthropic: claude, log: () => {}, fetchImpl: expoPush(sent) });
+  const r = await (await app.handle(req('POST', '/ask', { token: 't', body: { text: 'Bee, note: Lee wants the budget breakdown by Friday at 5' } }))).json();
+  assert.equal(r.reply, 'Noted: budget breakdown for Lee, Friday at five.');
+  const [item] = await store.getFollowups();
+  assert.deepEqual([item.source, item.from, item.due, item.remindBefore, item.pushedNew], ['note', 'Lee', '2026-12-11T17:00', 1440, true]);
+  assert.equal(sent.length, 0); // no "new item" push for something you just said
+  // A day before 5 PM Friday Chicago = Thu 23:00Z.
+  assert.equal(await pushDueFollowups(store, new Date('2026-12-10T23:01:00Z'), expoPush(sent)), 1);
+  assert.deepEqual([sent[0].title, sent[0].body], ['Lee asked', 'Budget breakdown for Lee']);
+  // The phone sees it on sync.
+  const sync = await (await app.handle(req('POST', '/sync', { token: 't', body: {} }))).json();
+  assert.equal(sync.followups[0].source, 'note');
 });

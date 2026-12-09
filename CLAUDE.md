@@ -9,7 +9,7 @@ The assistant is **Beatrix** ("Bee"), a British woman's voice; she was called Sm
 ## Layout
 - `phone/` — Beatrix for iPhone. Expo SDK 58 / React Native, TypeScript. Logic that can be pure lives in `phone/src/core.ts` and is unit-tested.
 - `hub/` — Beatrix hub. Web-standard handler (`hub/src/app.js`) run by Cloudflare Workers (`src/worker.js`, the real deployment) and Node (`server.js`, local). Beatrix's prompt and Claude call: `hub/src/smith.js` (model `claude-sonnet-5-5`, chosen by the user for cost; don't change without asking).
-- `mac/` — Mac script (JXA, run by launchd) that sends texts with one contact from Messages' chat.db to the hub; `node --test mac/test.js`.
+- `mac/` — Mac script (JXA, run by launchd) that sends texts with one contact (Messages) and school email (Mail) to the hub; `node --test mac/test.js`. The repo is private, so the hub serves the installer: after changing anything in `mac/`, run `node hub/scripts/embed-mac.mjs` and redeploy the hub. Install command: `bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)`.
 - `docs/ROADMAP.md` — milestones; tick items off when done.
 - `docs/ARCHITECTURE.md` — the project map (parts, connectors, a flow chart per feature, endpoints, data, costs). **Update it in the same change whenever you add or change a part, endpoint, flow, store or service**, bump its "Last updated" line, then run `python3 docs/make-architecture-page.py` and republish `docs/architecture.html` to the user's artifact https://claude.ai/artifact/Xa46JqQDdwPxnS94bPFWKB (pass it as `url` from a new session; read it first). Check new diagrams render (Mermaid 11).
 
@@ -42,6 +42,9 @@ The user wants Beatrix cheap: hosting on free tiers, on-device speech. Ask befor
 ## Git and pull requests
 - Work on the session's `claude/...` branch. Open a pull request only when a feature is finished, and tell the user to merge it.
 - The user merges quickly, sometimes before later commits land. Before saying "merge PR #N", check it's still open and contains everything (`git fetch origin master && git log origin/master..HEAD`). If it's already merged and the branch has more commits, open a new PR. Never force-push or reset the branch.
+
+## Security and privacy: warn first
+The user asked for this explicitly. **Before** asking them to grant a permission (Full Disk Access, contacts, location…), connect an account, share or upload a key, store data somewhere new, send data to a new service, or make something public, say in plain words: what it allows, who could misuse it, where the data goes and who sees it (including Anthropic/Cloudflare/Expo), and a narrower alternative if there is one. Don't wait to be asked. Prefer the narrowest option (e.g. a dedicated app instead of granting `osascript`).
 
 ## Rules
 - Beatrix's voice must be original: never clone or imitate a real person's or actor's voice.

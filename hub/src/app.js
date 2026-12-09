@@ -7,6 +7,7 @@ import { runJournal } from './journal.js';
 import { DEFAULT_VOICE, MAX_SPEAK_TEXT, VOICES } from './voices.js';
 import { ingestEmails, ingestMessages, parseIngest } from './messages.js';
 import { parseEmailIngest } from './email.js';
+import { MAC_FILES } from './mac-files.js';
 import { isPushToken, pushNewFollowups } from './push.js';
 
 const MAX_BODY = 64 * 1024;
@@ -123,6 +124,9 @@ export function createApp({ store, token = '', requireToken = false, anthropic =
         return response;
       }
       if (request.method === 'GET' && url.pathname === '/diag') return json(200, await store.listDiag());
+      // The Mac installer and script (no secrets in them), so setup doesn't depend on GitHub.
+      const macFile = request.method === 'GET' && url.pathname.startsWith('/mac/') ? MAC_FILES[url.pathname.slice(5)] : undefined;
+      if (macFile !== undefined) return new Response(macFile, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
       return this.route(request, url);
     },
 

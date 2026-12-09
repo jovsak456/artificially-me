@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-24 (email from the Mac's Mail app feeds the same "Don't miss" items as texts)._
+_Last updated: 2026-12-09 (quick capture: dictated notes become Don't miss items with time, place and reminders)._
 
 ## 1. The parts and how they connect
 
@@ -20,9 +20,9 @@ flowchart TB
   end
 
   subgraph MAC["💻 Mac"]
-    MS["smith-messages.js<br/>(every 5 min, launchd)"]
+    MS["Beatrix Sync app<br/>(smith-messages.js, every 5 min, launchd;<br/>Full Disk Access for this app only)"]
     CHAT[("Messages chat.db")]
-    MAIL[("Mail index<br/>(Simmons inbox)")]
+    MAIL[("Mail index<br/>(work inbox)")]
   end
 
   SC["📲 iPhone Shortcuts<br/>'message from Sam' automation"]
@@ -67,7 +67,7 @@ flowchart TB
 |---|---|---|
 | Beatrix app | `phone/` | Talk, briefing, places and reminders, texts on arrival, "From Sam" items, settings |
 | Beatrix hub | `hub/` on Cloudflare Workers | Beatrix's brain (Claude), voice (Workers AI), memory, texts and items, pushes, briefing, journal |
-| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact (Messages) and new Simmons email (Mail) to the hub; setup: `docs/MAC-SETUP.md` |
+| Mac sync | `mac/` | Sends the 1-to-1 conversation with one contact (Messages) and new work email (Mail) to the hub; setup: `docs/MAC-SETUP.md` |
 | Shortcuts automation | iPhone Shortcuts (setup in `docs/TEXTS.md`) | Forwards her new texts to the hub instantly |
 
 ## 2. Talking to Beatrix
@@ -101,7 +101,7 @@ sequenceDiagram
   end
 ```
 
-Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).
+Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · **add a note to Don't miss (quick capture)** · tick off an item · remember · forget · recall · web search (max 3).
 
 ## 3. Arriving at or leaving a place
 
@@ -122,7 +122,7 @@ flowchart TD
 flowchart TD
   M1["Mac: Messages chat.db<br/>(hers + yours, every 5 min)"] --> IN
   M2["Shortcuts: her new text<br/>(instant)"] --> IN
-  M3["Mac: Mail inbox<br/>(Simmons, every 5 min)"] --> EM["POST /email<br/>new emails only"] --> AN
+  M3["Mac: Mail inbox<br/>(every 5 min)"] --> EM["POST /email<br/>new emails only"] --> AN
   IN["POST /messages<br/>merge, drop duplicates"] --> AN["Claude reads the conversation<br/>→ add / update / done / drop"]
   AN --> ITEMS[("Items in KV<br/>task · plan · info<br/>when · where · place · lead time")]
   ITEMS --> PN["Push now:<br/>new item · 'Changed: now 6:30'"]
@@ -194,8 +194,9 @@ flowchart LR
 | POST | `/journal/run` | Hub page | Write the journal now |
 | GET | `/signals` | Hub page | Recent movements |
 | GET | `/`, `/health`, `/diag` | You, Claude | Hub page, status, diagnostics (no content) |
+| GET | `/mac/install.sh`, `/mac/smith-messages.js` | Mac setup | The Mac installer and script (no secrets; served by the hub since the repo is private) |
 
-All except `/`, `/health` and `/diag` need the hub passphrase.
+All except `/`, `/health`, `/diag` and `/mac/…` need the hub passphrase.
 
 ## Where data lives
 

@@ -27,7 +27,7 @@ export function mergeEmails(stored, incoming) {
   return { emails, added };
 }
 
-export const EMAIL_PROMPT = `You help a personal assistant called Beatrix make sure the user never misses an important detail from their email (their university account), especially deadlines, times and places.
+export const EMAIL_PROMPT = `You help a personal assistant called Beatrix make sure the user never misses an important detail from their email (a work or school account), especially deadlines, times and places.
 You get the new emails (sender, subject, date and the start of the text), the user's current list of items, and their saved places.
 Return updates to the item list, exactly as for texts:
 - "add" kind "task" for something the user must do, with its deadline ("Submit the essay by Friday 5 PM").

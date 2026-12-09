@@ -38,7 +38,7 @@ Test: ask her to text you something like "can you pick up bread?". Within a minu
 See [`mac/README.md`](../mac/README.md). In short, in Terminal on the Mac:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/jovsak456/artificially-me/master/mac/install.sh)
+bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
 ```
 
 then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes while the Mac is awake.
@@ -50,4 +50,4 @@ then give **Full Disk Access** to `/usr/bin/osascript`. It runs every 5 minutes 
 
 ## Email
 
-The Mac script can also read your **Simmons email** from the Mac's Mail app (sender, subject, date and the first lines). Beatrix turns deadlines, meetings, times and places into the same "Don't miss" items, marked "· email". Newsletters and mass mail are ignored unless they contain something that clearly applies to you. Set it up with the Mac install (it asks); see `docs/MAC-SETUP.md`.
+The Mac script can also read your **work email** from the Mac's Mail app (sender, subject, date and the first lines). Beatrix turns deadlines, meetings, times and places into the same "Don't miss" items, marked "· email". Newsletters and mass mail are ignored unless they contain something that clearly applies to you. Set it up with the Mac install (it asks); see `docs/MAC-SETUP.md`.

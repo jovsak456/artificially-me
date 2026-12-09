@@ -66,6 +66,7 @@ import {
   clearLog,
   loadLog,
   loadMonitoring,
+  saveMonitoring,
   loadOutbox,
   loadPlaces,
   loadSettings,
@@ -121,7 +122,7 @@ function Main() {
       loadSettings(),
       loadLog(),
       loadOutbox(),
-      isMonitoringActive(),
+      loadMonitoring(),
     ]);
     setPlaces(p);
     setSettings(s);
@@ -149,7 +150,7 @@ function Main() {
     setContact(data.contact);
     const after = new Set(data.followups.map((f) => f.placeId).filter(Boolean));
     const changed = before.size !== after.size || [...after].some((id) => !before.has(id));
-    if (changed && (await isMonitoringActive())) await startMonitoring(p).catch(() => 0);
+    if (changed && (await loadMonitoring())) await startMonitoring(p).catch(() => 0);
   }, []);
 
   // Initial load, plus refresh when returning to the app or when the background task changes data.
@@ -157,7 +158,7 @@ function Main() {
     (async () => {
       const { places: p, settings: s, active } = await reload();
       // If the OS dropped our geofences (reboot, app update) but the user wanted them on, re-arm.
-      if (!active && (await loadMonitoring()) && regionsFor(p).length > 0) {
+      if (active && !(await isMonitoringActive())) {
         try {
           await startMonitoring(p);
         } catch {}
@@ -192,8 +193,7 @@ function Main() {
     setPlaces(next);
     await savePlaces(next);
     if (monitoring) {
-      const n = await startMonitoring(next);
-      setMonitoring(n > 0);
+      await startMonitoring(next);
     }
   };
 
@@ -238,12 +238,8 @@ function Main() {
     try {
       if (!on) {
         await stopMonitoring();
-        await appendLog('Monitoring stopped');
+        await appendLog('Tracking stopped');
       } else {
-        if (regionsFor(places).length === 0) {
-          Alert.alert('Nothing to watch', 'Add a place with a task or a signal first.');
-          return;
-        }
         const perm = await ensureLocationPermission();
         if (!perm.ok) {
           Alert.alert('Permission needed', perm.reason);
@@ -251,7 +247,8 @@ function Main() {
         }
         await ensureNotificationPermission();
         const n = await startMonitoring(places);
-        await appendLog(`Monitoring ${n} place(s)`);
+        await saveMonitoring(true); // stays on, and starts watching as soon as a place has a task
+        if (n > 0) await appendLog(`Tracking ${n} place(s)`);
       }
     } catch (e) {
       Alert.alert('Could not change monitoring', String(e));
@@ -380,7 +377,9 @@ function Main() {
             <Text style={styles.h2}>{monitoring ? 'Tracking is on' : 'Tracking is off'}</Text>
             <Text style={styles.muted}>
               {monitoring
-                ? `Watching ${watched} place(s), even when the app is closed.`
+                ? watched > 0
+                  ? `Watching ${watched} place(s), even when the app is closed.`
+                  : 'On. It starts watching as soon as a place has a task.'
                 : 'Turn on to get reminders and send signals.'}
             </Text>
           </View>
