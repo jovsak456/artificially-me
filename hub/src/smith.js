@@ -49,8 +49,9 @@ Calendar:
 - Use add_calendar_event only when the user asks you to add something to their calendar. Work out the date from today's date; if the day or time is unclear, ask one short question instead of guessing. Confirm what you added in one sentence.
 - You can't change or delete existing events yet; if asked, say so.
 
-Requests from texts:
-- If the user has connected their texts with someone (usually their partner), you see the open requests from those texts with each question. Bring them up when relevant ("while you're out, Sam asked you to pick up milk"), and in the morning briefing.
+Don't miss (notes, requests from texts and email):
+- The user's "don't miss" list holds tasks, plans and details, each with an optional time and place. You see the open items with each question. Bring them up when relevant ("while you're out, Crista asked you to pick up milk"), and in the morning briefing.
+- Quick capture: when the user dictates something to keep ("Bee, note: Lee wants the budget breakdown by Friday", "remind me to call the plumber tomorrow morning", "don't let me forget…"), use add_reminder. Resolve dates and times from today's date; if no time is given, leave it empty rather than guessing. Use the user's own shorthand; put who asked in "from". If it only makes sense on arriving somewhere, use the place tools instead. Confirm in a few words ("Noted: budget breakdown for Lee, Friday").
 - When the user says one is done or no longer needed, use complete_followup.
 
 Looking things up:
@@ -206,6 +207,19 @@ export const TOOLS = [
       when: { type: 'string', enum: ['arrive', 'leave', 'off'], description: 'When to offer the text, or "off" to stop.' },
       recipient: { type: 'string', description: 'Who to text: a name from their contacts or a phone number (empty when off).' },
       message: { type: 'string', description: 'The text, in the user\'s voice, e.g. "I\'m here" (empty when off).' },
+    }),
+  },
+  {
+    name: 'add_reminder',
+    description: "Add a note to the user's don't-miss list (quick capture), with an optional time, place and who it's for.",
+    strict: true,
+    input_schema: strictObject({
+      kind: { type: 'string', enum: ['task', 'plan', 'info'], description: 'task: something to do; plan: something happening at a time/place; info: a detail to remember.' },
+      text: { type: 'string', description: 'Short, in the user\'s words, e.g. "Budget breakdown for Lee".' },
+      when: { type: 'string', description: 'Local time YYYY-MM-DDTHH:MM (a deadline or start time), or "" if none was given.' },
+      where: { type: 'string', description: 'Location in words, or "".' },
+      from: { type: 'string', description: 'Who asked or who it involves, e.g. "Lee", or "".' },
+      remind_before_minutes: { type: 'integer', description: '0 to remind at the time; for plans usually 30–60; for a deadline more (e.g. 1440 = a day before).' },
     }),
   },
   {
@@ -393,6 +407,21 @@ export async function runMemoryTool(name, input, store) {
     const memory = await store.deleteMemory(String(input?.memory_id ?? ''));
     if (!memory) return { error: `There is no memory with id ${input?.memory_id}.` };
     return { result: `Forgot ${memory.id}: ${memory.text}` };
+  }
+  if (name === 'add_reminder') {
+    const { applyFollowupUpdates } = await import('./messages.js');
+    const places = await store.getPlacesSnapshot();
+    const before = await store.getFollowups();
+    const { followups, changed } = applyFollowupUpdates(
+      before,
+      [{ action: 'add', id: '', kind: input?.kind, text: input?.text, when: input?.when, where: input?.where, place_id: '', remind_before_minutes: input?.remind_before_minutes, from: input?.from }],
+      { places, contact: '', now: new Date(), source: 'note' },
+    );
+    if (!changed) return { error: 'Nothing added: the note was empty or is already on the list.' };
+    const added = followups.find((f) => !before.some((b) => b.id === f.id));
+    added.pushedNew = true; // the user just said it; only remind them later
+    await store.saveFollowups(followups);
+    return { result: `Added ${added.id}: ${added.text}${added.due ? `, ${added.due}` : ''}${added.where ? `, ${added.where}` : ''}.` };
   }
   if (name === 'complete_followup') {
     const list = await store.getFollowups();

@@ -49,7 +49,11 @@ export function Followups({
                 <Text style={styles.kind}>{KIND_LABEL[f.kind]} · </Text>
                 {f.text}
               </Text>
-              {f.from ? <Text style={styles.from}>from {f.from}{f.source === 'email' ? ' · email' : ' · texts'}</Text> : null}
+              {f.source === 'note' ? (
+                <Text style={styles.from}>your note{f.from ? ` · ${f.from}` : ''}</Text>
+              ) : f.from ? (
+                <Text style={styles.from}>from {f.from}{f.source === 'email' ? ' · email' : ' · texts'}</Text>
+              ) : null}
               {f.due ? <Text style={styles.detail}>🕒 {timeText(f.due)}</Text> : null}
               {where ? <Text style={styles.detail}>📍 {where}</Text> : null}
               {f.kind === 'plan' && f.due ? (

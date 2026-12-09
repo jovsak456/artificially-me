@@ -783,7 +783,7 @@ export interface Followup {
   /** Minutes before `due` to remind (plans). */
   remindBefore: number;
   /** Where it came from: texts or email. */
-  source: 'text' | 'email';
+  source: 'text' | 'email' | 'note';
 }
 
 /** Keep only well-formed follow-ups from the hub. */
@@ -802,7 +802,7 @@ export function parseFollowups(raw: unknown): Followup[] {
       placeId: str(f.placeId),
       where: str(f.where).slice(0, 200),
       remindBefore: Number.isFinite(f.remindBefore) && f.remindBefore > 0 ? Math.min(f.remindBefore, 10080) : 0,
-      source: f.source === 'email' ? 'email' : 'text',
+      source: f.source === 'email' || f.source === 'note' ? f.source : 'text',
     }));
 }
 
@@ -829,7 +829,8 @@ export function followupPlaceIds(followups: Followup[]): Set<string> {
 }
 
 /** Notification text for a request, e.g. "Sam asked: Pick up milk". */
-export function followupTitle(f: Pick<Followup, 'from'> & Partial<Pick<Followup, 'kind'>>): string {
+export function followupTitle(f: Pick<Followup, 'from'> & Partial<Pick<Followup, 'kind' | 'source'>>): string {
+  if (f.source === 'note' && !f.from) return 'Your note';
   if (f.kind === 'plan') return f.from ? `Plan with ${f.from}` : 'Plan';
   if (f.kind === 'info') return f.from ? `From ${f.from}` : 'Worth knowing';
   return f.from ? `${f.from} asked` : 'From your texts';

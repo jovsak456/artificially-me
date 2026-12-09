@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-12-09 (Mac sync: launcher app, local self-check; email is opt-in and filtered by your work or school domain)._
+_Last updated: 2026-12-09 (quick capture: dictated notes become Don't miss items with time, place and reminders)._
 
 ## 1. The parts and how they connect
 
@@ -101,7 +101,7 @@ sequenceDiagram
   end
 ```
 
-Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).
+Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · **add a note to Don't miss (quick capture)** · tick off an item · remember · forget · recall · web search (max 3).
 
 ## 3. Arriving at or leaving a place
 

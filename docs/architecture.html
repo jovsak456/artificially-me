@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <main>
 <h1>Beatrix: how it fits together</h1>
 <p>The map of Beatrix: every part, how they connect, and how each feature flows.</p>
-<p class="updated">Last updated: 2026-12-09 (Mac sync: launcher app, local self-check; email is opt-in and filtered by your work or school domain).</p>
+<p class="updated">Last updated: 2026-12-09 (quick capture: dictated notes become Don't miss items with time, place and reminders).</p>
 <h2><span class="n">1</span>The parts and how they connect</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
   subgraph PHONE["📱 iPhone: Beatrix app (Expo / React Native)"]
@@ -125,7 +125,7 @@ a { color: var(--accent); }
   else free daily allowance used up (until midnight UTC)
     App-&gt;&gt;App: iPhone voice straight away
   end</pre></div>
-<p>Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · tick off an item from texts · remember · forget · recall · web search (max 3).</p>
+<p>Beatrix's tools: set/clear a place's task · add place here · add place by address/name · pause/resume a place · text someone on arrival/leaving · add calendar event · <strong>add a note to Don't miss (quick capture)</strong> · tick off an item · remember · forget · recall · web search (max 3).</p>
 <h2><span class="n">3</span>Arriving at or leaving a place</h2>
 <div class="diagram"><pre class="mermaid">flowchart TD
   G["iPhone geofence: enter / exit"] --&gt; P{"planEvent&lt;br/&gt;(phone/src/core.ts)"}
