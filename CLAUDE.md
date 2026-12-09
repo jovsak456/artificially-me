@@ -43,6 +43,9 @@ The user wants Beatrix cheap: hosting on free tiers, on-device speech. Ask befor
 - Work on the session's `claude/...` branch. Open a pull request only when a feature is finished, and tell the user to merge it.
 - The user merges quickly, sometimes before later commits land. Before saying "merge PR #N", check it's still open and contains everything (`git fetch origin master && git log origin/master..HEAD`). If it's already merged and the branch has more commits, open a new PR. Never force-push or reset the branch.
 
+## Security and privacy: warn first
+The user asked for this explicitly. **Before** asking them to grant a permission (Full Disk Access, contacts, location…), connect an account, share or upload a key, store data somewhere new, send data to a new service, or make something public, say in plain words: what it allows, who could misuse it, where the data goes and who sees it (including Anthropic/Cloudflare/Expo), and a narrower alternative if there is one. Don't wait to be asked. Prefer the narrowest option (e.g. a dedicated app instead of granting `osascript`).
+
 ## Rules
 - Beatrix's voice must be original: never clone or imitate a real person's or actor's voice.
 - Never ask the user to paste tokens or passwords into chat; use the secure credential form.

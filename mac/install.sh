@@ -18,6 +18,23 @@ chmod 700 "$DIR"
 trap 'echo; echo "Setup stopped at line $LINENO. Copy the message above and send it to Claude."' ERR
 curl -fsSL "$RAW/smith-messages.js" -o "$DIR/smith-messages.js"
 
+# Build a small app, "Beatrix Sync", that runs the script. Full Disk Access is granted to
+# this app only (not to osascript, which would open the door for every script on the Mac).
+APPDIR="$HOME/Applications"
+APP="$APPDIR/Beatrix Sync.app"
+mkdir -p "$APPDIR"
+REBUILT=0
+if [ ! -d "$APP" ] || ! cmp -s "$DIR/smith-messages.js" "$DIR/.built.js"; then
+  rm -rf "$APP"
+  /usr/bin/osacompile -l JavaScript -o "$APP" "$DIR/smith-messages.js"
+  /usr/bin/plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
+  /usr/bin/plutil -replace CFBundleIdentifier -string "com.artificiallyme.beatrix-sync" "$APP/Contents/Info.plist"
+  /usr/bin/plutil -replace CFBundleName -string "Beatrix Sync" "$APP/Contents/Info.plist"
+  /usr/bin/codesign --force --deep --sign - "$APP" 2>/dev/null
+  cp "$DIR/smith-messages.js" "$DIR/.built.js"
+  REBUILT=1
+fi
+
 read -r -p "Hub address [https://smith-hub.smith-hub.workers.dev]: " HUB
 HUB="${HUB:-https://smith-hub.smith-hub.workers.dev}"
 read -r -s -p "Hub passphrase (SMITH_TOKEN; typing is hidden): " TOKEN
@@ -52,10 +69,7 @@ cat > "$PLIST" <<PLIST
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/osascript</string>
-    <string>-l</string>
-    <string>JavaScript</string>
-    <string>$DIR/smith-messages.js</string>
+    <string>$APP/Contents/MacOS/applet</string>
   </array>
   <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
@@ -69,8 +83,8 @@ cat > "$DIR/uninstall.sh" <<UNINSTALL
 #!/bin/bash
 launchctl bootout gui/\$(id -u)/$LABEL 2>/dev/null || true
 rm -f "$PLIST"
-rm -rf "$DIR"
-echo "Beatrix messages sync removed."
+rm -rf "$DIR" "$APP"
+echo "Beatrix sync removed. Also remove Beatrix Sync from System Settings → Privacy & Security → Full Disk Access."
 UNINSTALL
 chmod +x "$DIR/uninstall.sh"
 
@@ -80,9 +94,13 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo
 echo "Installed. It runs every 5 minutes while the Mac is awake; log: ~/.smith/log.txt"
 echo
-echo "Last step, needed once: give Full Disk Access to osascript, so it can read Messages:"
-echo "  System Settings → Privacy & Security → Full Disk Access → +"
-echo "  press Cmd+Shift+G, type /usr/bin/osascript, click Open, and switch it on."
+if [ "$REBUILT" = 1 ]; then
+  echo "Last step: give Full Disk Access to the Beatrix Sync app (only this app):"
+  echo "  System Settings → Privacy & Security → Full Disk Access → +"
+  echo "  press Cmd+Shift+G, type ~/Applications, choose \"Beatrix Sync\", click Open, and switch it on."
+  echo "  (If Beatrix Sync is already in the list from an earlier install, remove it with − and add it again.)"
+  echo "  If you added osascript earlier, select it in that list and remove it with −."
+fi
 echo
 echo "Then run this to check it works (it sends the last 14 days the first time):"
 echo "  launchctl kickstart -k gui/\$(id -u)/$LABEL; sleep 15; tail -3 ~/.smith/log.txt"

@@ -11,11 +11,13 @@ Easiest: open this Claude chat on the Mac (claude.ai/code) and say "I'm at my Ma
    bash <(curl -fsSL https://smith-hub.smith-hub.workers.dev/mac/install.sh)
    ```
    Answer: hub address (press Enter), hub passphrase, her name, her phone number(s), `y` for email, and your email domain (press Enter for simmons.edu).
-4. **Allow access** (you must do this yourself): System Settings → Privacy & Security → **Full Disk Access** → **+** → press **Cmd+Shift+G**, type `/usr/bin/osascript`, **Open**, switch it on.
+4. **Allow access** (you must do this yourself): System Settings → Privacy & Security → **Full Disk Access** → **+** → press **Cmd+Shift+G**, type `~/Applications`, choose **Beatrix Sync**, **Open**, switch it on. This gives access to Beatrix's small sync app only. If you added `osascript` there earlier, remove it with **−**.
 5. **Check:**
    ```bash
    launchctl kickstart -k gui/$(id -u)/com.smith.messages; sleep 20; tail -3 ~/.smith/log.txt
    ```
    You should see something like `Texts: sent 42. Email: sent 17.` (the first run sends the last 14 days of texts and 3 days of email).
+
+**What this permission means:** Full Disk Access lets the Beatrix Sync app read protected data on your Mac (Messages, Mail and more). The app only reads your 1-to-1 chat with one person and inbox mail to your school address, and only sends them to your own hub (then Anthropic's Claude to find requests and deadlines). Switch it off any time in the same list. Check your school's policy before including school email.
 
 Afterwards it runs every 5 minutes while the Mac is awake. Log: `~/.smith/log.txt`. Remove: `bash ~/.smith/uninstall.sh`.

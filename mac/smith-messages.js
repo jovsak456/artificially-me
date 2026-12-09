@@ -191,11 +191,16 @@ function run(argv) {
     return s.isNil() ? null : ObjC.unwrap(s);
   };
   const writeFile = (path, text) => $(text).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
-  const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
+  // Runs as the "Beatrix Sync" app (no terminal), so it writes its own log file.
+  const log = (msg) => {
+    try {
+      sh(`printf '%s\\n' ${q(`${new Date().toISOString()} ${msg}`)} >> ${q(dir + '/log.txt')}`);
+    } catch {}
+  };
   const denied = (msg) => /authorization denied|unable to open|not permitted|operation not permitted/i.test(msg);
-  const FDA = "Can't read it: give Full Disk Access to /usr/bin/osascript in System Settings → Privacy & Security → Full Disk Access.";
+  const FDA = "Can't read it: switch on Beatrix Sync in System Settings → Privacy & Security → Full Disk Access.";
 
-  const dryRun = argv.includes('--dry-run');
+  const dryRun = Array.isArray(argv) && argv.includes('--dry-run');
   const config = JSON.parse(readFile(`${dir}/config.json`) || 'null');
   if (!config || !config.hubUrl || !config.token) return 'Missing or incomplete ~/.smith/config.json (run install.sh again).';
   const state = JSON.parse(readFile(`${dir}/state.json`) || '{}');

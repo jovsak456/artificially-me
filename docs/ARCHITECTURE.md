@@ -2,7 +2,7 @@
 
 The map of Beatrix: every part, how they connect, and how each feature flows. **Keep this up to date with every change** (see CLAUDE.md). A drawn version for the phone lives in `docs/architecture.html` and is republished as an artifact with each change.
 
-_Last updated: 2026-11-28 (the hub serves the Mac installer, because the GitHub repo is now private)._
+_Last updated: 2026-12-09 (Mac sync runs as its own Beatrix Sync app, so Full Disk Access isn't given to osascript)._
 
 ## 1. The parts and how they connect
 
@@ -20,7 +20,7 @@ flowchart TB
   end
 
   subgraph MAC["💻 Mac"]
-    MS["smith-messages.js<br/>(every 5 min, launchd)"]
+    MS["Beatrix Sync app<br/>(smith-messages.js, every 5 min, launchd;<br/>Full Disk Access for this app only)"]
     CHAT[("Messages chat.db")]
     MAIL[("Mail index<br/>(Simmons inbox)")]
   end

@@ -41,7 +41,7 @@ a { color: var(--accent); }
 <main>
 <h1>Beatrix: how it fits together</h1>
 <p>The map of Beatrix: every part, how they connect, and how each feature flows.</p>
-<p class="updated">Last updated: 2026-11-28 (the hub serves the Mac installer, because the GitHub repo is now private).</p>
+<p class="updated">Last updated: 2026-12-09 (Mac sync runs as its own Beatrix Sync app, so Full Disk Access isn't given to osascript).</p>
 <h2><span class="n">1</span>The parts and how they connect</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
   subgraph PHONE["📱 iPhone: Beatrix app (Expo / React Native)"]
@@ -56,7 +56,7 @@ a { color: var(--accent); }
   end
 
   subgraph MAC["💻 Mac"]
-    MS["smith-messages.js&lt;br/&gt;(every 5 min, launchd)"]
+    MS["Beatrix Sync app&lt;br/&gt;(smith-messages.js, every 5 min, launchd;&lt;br/&gt;Full Disk Access for this app only)"]
     CHAT[("Messages chat.db")]
     MAIL[("Mail index&lt;br/&gt;(Simmons inbox)")]
   end
