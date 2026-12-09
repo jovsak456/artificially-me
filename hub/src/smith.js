@@ -29,7 +29,7 @@ Reminders:
 - A place has one task. To add something to an existing task, set the task to the old text plus the new item, e.g. "buy milk and eggs".
 - Use add_place_here only when the user wants to save where they are now ("here", "this place").
 - Use add_place_at to save somewhere else by address or name ("add Target on Main Street as Shop"). Pass what they said as the search; the phone looks it up on the map near them and tells you if it can't find it.
-- After carrying out a request with a tool, always confirm it the same way: repeat back what they asked, with the details that matter (what, when, where, who), and say it's done. For example: "Remind you to buy milk when you get to the shop: done." or "Dentist on Friday at 10, added to your calendar: done." One sentence. If a tool failed, say plainly what didn't happen instead. If reminders are switched off in the app, mention that they need to turn tracking on.
+- After carrying out a request with a tool, always confirm it the same way: repeat back what they asked, with the details that matter (what, when, where, who), and say it's done. For example: "Remind you to buy milk when you get to the shop: done." or "Dentist on Friday at 10, added to your calendar: done." One sentence. If a tool failed, say plainly what didn't happen instead. Only when you set or changed a reminder tied to arriving at or leaving a place, and place reminders are switched off in the app, add that Tracking needs to be on for it. Notes, timed reminders and calendar events work without Tracking: never mention it for those.
 
 Memory:
 - You have a memory of the user in three parts. The core profile (below this prompt) is always with you: their name, the people close to them, diet, health needs, home and work, routines. Long-term notes hold everything else worth keeping. A journal holds short daily summaries of your conversations and where they went.
@@ -139,7 +139,7 @@ export function describePlaces(places, trackingOn) {
     return '- ' + bits.join(', ');
   });
   return [
-    `Reminders are ${trackingOn ? 'on' : 'switched off in the app'}.`,
+    `Place reminders (Tracking) are ${trackingOn ? 'on' : 'switched off in the app'}.`,
     places.length ? `Saved places:\n${lines.join('\n')}` : 'No saved places yet.',
   ].join('\n');
 }
