@@ -53,7 +53,7 @@ HUB="${HUB:-https://smith-hub.smith-hub.workers.dev}"
 read -r -s -p "Hub passphrase (SMITH_TOKEN; typing is hidden): " TOKEN
 echo
 read -r -p "Her name, as Beatrix should say it (e.g. Sam): " CONTACT
-read -r -p "Her phone number(s) and/or Apple ID email, comma-separated: " HANDLES
+read -r -p "Her phone number, e.g. 555 123 4567 (if she also texts from an email, add it after a comma): " HANDLES
 read -r -p "Also send your email from the Mail app? (y/n) [y]: " MAIL
 MAIL="${MAIL:-y}"
 MAILDOMAIN=""
@@ -66,7 +66,16 @@ fi
 function run(argv) {
   ObjC.import('Foundation');
   const [hubUrl, token, contact, handles, mail, mailDomain, path] = argv;
-  const config = { hubUrl, token, contact, handles: handles.split(',').map((h) => h.trim()).filter(Boolean), mail: /^y/i.test(mail), mailDomain };
+  // Join digit groups typed with commas ("563,599,9274") back into one number.
+  const parts = handles.split(',').map((h) => h.trim()).filter(Boolean);
+  const list = [];
+  for (const p of parts) {
+    const digits = p.replace(/\D/g, '');
+    const prev = list[list.length - 1];
+    if (!p.includes('@') && digits.length < 7 && prev !== undefined && !prev.includes('@') && prev.replace(/\D/g, '').length < 10) list[list.length - 1] = prev + digits;
+    else list.push(p);
+  }
+  const config = { hubUrl, token, contact, handles: list, mail: /^y/i.test(mail), mailDomain };
   $(JSON.stringify(config, null, 2)).writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
   return '';
 }
